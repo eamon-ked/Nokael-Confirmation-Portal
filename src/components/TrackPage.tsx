@@ -562,6 +562,15 @@ export default function TrackPage() {
             </div>
           )}
 
+          {/* Waiting terms up front, before the clock can start (the timer above takes over once the driver is there).
+              The numbers come from the company's setting (waiting_policy), never from here. */}
+          {isActive && !waitingNow && policy && !(party === 'sender' && !multi && job.driver_pickup_at) && (
+            <p className="flex items-start gap-2 rounded-2xl border border-nokael-border px-4 py-2.5 text-[13px] text-nokael-primary">
+              <Hourglass className="w-4 h-4 mt-0.5 shrink-0 text-nokael-accent" />
+              <span>{policy.charAt(0).toUpperCase() + policy.slice(1)}, counted from when the driver arrives. Please be ready for the handover.</span>
+            </p>
+          )}
+
           {!closed && multi && (
             <ol className="flex gap-1" aria-label="Stops progress">
               {stops.map(s => {

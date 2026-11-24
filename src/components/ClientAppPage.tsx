@@ -257,6 +257,9 @@ function BookForm({ appToken, from, reverse, onDone }: { appToken: string; from?
   const [urgency, setUrgency] = useState<RebookInput['urgency']>('today');
   const [date, setDate] = useState('');
   const [notes, setNotes] = useState('');
+  // Asked fresh each time: the last job's contents may not be this one's.
+  const [description, setDescription] = useState('');
+  const [notDeclared, setNotDeclared] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -265,11 +268,12 @@ function BookForm({ appToken, from, reverse, onDone }: { appToken: string; from?
     if (busy) return;
     if (!pickup.text.trim() || !delivery.text.trim()) { setErr('Add both a pickup and a drop-off address.'); return; }
     if (urgency === 'scheduled' && !date) { setErr('Pick a date for the delivery.'); return; }
+    if (!notDeclared && !description.trim()) { setErr('Tell us what we\'re carrying, or tick "I\'d rather not say".'); return; }
     setBusy(true);
     setErr(null);
     try {
       const ref = await rebook(appToken, {
-        pickup: pickup.text, delivery: delivery.text, itemType, urgency, notes,
+        pickup: pickup.text, delivery: delivery.text, itemType, urgency, notes, description, notDeclared,
         preferredDate: urgency === 'scheduled' ? date : null,
         // A pin only travels with the place it belongs to (PlaceField drops it on a retyped address).
         pickupEmirate: pickup.region,
@@ -310,6 +314,14 @@ function BookForm({ appToken, from, reverse, onDone }: { appToken: string; from?
             </button>
           ))}
         </div>
+        {!notDeclared && (
+          <input className={field} maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)}
+            aria-label="Describe what we're carrying" placeholder="Describe it, e.g. signed contract, 3 originals" />
+        )}
+        <label className="flex items-start gap-2 text-[13px] text-nokael-text-muted">
+          <input type="checkbox" className="mt-0.5" checked={notDeclared} onChange={(e) => setNotDeclared(e.target.checked)} />
+          <span>I'd rather not say. It's recorded as "not declared" on the certificate.</span>
+        </label>
 
         <span className="info-label block pt-1">When?</span>
         <div className="grid grid-cols-3 gap-2">

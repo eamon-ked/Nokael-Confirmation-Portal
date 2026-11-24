@@ -21,6 +21,7 @@ export default function BookPanel({ businessId, onClose }: { businessId: string;
 
   const [form, setForm] = useState<BookingInput>({
     pickup: "", delivery: "", recipient: "", itemType: "parcel", urgency: "today", date: "", notes: "",
+    description: "", notDeclared: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export default function BookPanel({ businessId, onClose }: { businessId: string;
     e.preventDefault();
     if (!pickup.text.trim() || !delivery.text.trim()) { setError("Add both a pickup and a drop-off address."); return; }
     if (form.urgency === "scheduled" && !form.date) { setError("Pick a date for the delivery."); return; }
+    if (!form.notDeclared && !form.description.trim()) { setError("Tell us what we're carrying, or tick \"I'd rather not say\"."); return; }
     setBusy(true);
     setError(null);
     try {
@@ -86,6 +88,14 @@ export default function BookPanel({ businessId, onClose }: { businessId: string;
                   <button type="button" key={i.value} aria-pressed={form.itemType === i.value} onClick={() => set("itemType", i.value)}>{i.label}</button>
                 ))}
               </div>
+              {!form.notDeclared && (
+                <input value={form.description} onChange={(e) => set("description", e.target.value)} maxLength={300}
+                  aria-label="Describe what we're carrying" placeholder="Describe it, e.g. signed contract, 3 originals" />
+              )}
+              <label className="book-check">
+                <input type="checkbox" checked={form.notDeclared} onChange={(e) => set("notDeclared", e.target.checked)} />
+                <span>I'd rather not say. It's recorded as "not declared" on the certificate.</span>
+              </label>
             </fieldset>
 
             <fieldset className="book-fieldset">

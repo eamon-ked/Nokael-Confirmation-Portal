@@ -202,6 +202,9 @@ export type BookingInput = {
   urgency: "immediate" | "today" | "scheduled";
   date: string;
   notes: string;
+  /** What's being moved, in the client's words; notDeclared = they'd rather not say. */
+  description: string;
+  notDeclared: boolean;
   /** Exact points from PlaceField (search, pasted map link, or the phone's GPS). */
   pickupPin?: [number, number] | null;
   deliveryPin?: [number, number] | null;
@@ -224,4 +227,6 @@ export const bookDelivery = (businessId: string, b: BookingInput) =>
     p_delivery_lat: b.deliveryPin?.[0] ?? null,
     p_delivery_lng: b.deliveryPin?.[1] ?? null,
     p_emirate: b.emirate || null,
+    p_item_description: b.notDeclared ? null : b.description.trim() || null,
+    p_contents_declared: b.notDeclared ? false : b.description.trim() ? true : null,
   });

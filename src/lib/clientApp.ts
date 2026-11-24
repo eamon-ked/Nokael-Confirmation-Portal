@@ -100,6 +100,9 @@ export interface RebookInput {
   urgency: 'immediate' | 'today' | 'scheduled';
   preferredDate?: string | null;
   notes?: string;
+  /** What's being moved, in the client's words; notDeclared = they'd rather not say. */
+  description?: string;
+  notDeclared?: boolean;
   pickupEmirate?: string | null;
   pickupLat?: number | null;
   pickupLng?: number | null;
@@ -122,6 +125,8 @@ export async function rebook(appToken: string, r: RebookInput): Promise<string> 
     p_pickup_lng: r.pickupLng ?? null,
     p_delivery_lat: r.deliveryLat ?? null,
     p_delivery_lng: r.deliveryLng ?? null,
+    p_item_description: r.notDeclared ? null : r.description?.trim() || null,
+    p_contents_declared: r.notDeclared ? false : r.description?.trim() ? true : null,
   });
   if (error) throw error;
   return data as string;

@@ -20,6 +20,9 @@ export interface Job {
   delivery_emirate: string;
   delivery_location: string;
   item_type: string;
+  /** Only on the certificate (get_certificate); tracking links never carry it. */
+  item_description?: string | null;
+  contents_declared?: boolean | null;
   urgency: string;
   status: JobStatus;
   // Returned by get_job_by_token. Absent on stale cached job data from before

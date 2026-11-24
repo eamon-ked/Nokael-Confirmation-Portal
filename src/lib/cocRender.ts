@@ -78,6 +78,9 @@ export interface CocJobData {
   delivery_lat?: number | null;
   delivery_lng?: number | null;
   item_type: string;
+  /** What the sender said is being moved; contents_declared false = they would not say. */
+  item_description?: string | null;
+  contents_declared?: boolean | null;
   urgency: string;
   created_at?: string | null;
   sender_ready_at?: string | null;
@@ -524,21 +527,30 @@ export function renderCocPdf(job: CocJobData, driver: DriverContact | null, pod:
 
   // ── Item / service / driver ──
   const vehicle = driver && tpl.show_vehicle ? [driver.vehicle_make, driver.vehicle_model, driver.vehicle_plate].filter(Boolean).join(' ') : '';
+  const declared = job.contents_declared === false ? null : job.item_description?.trim() || null;
   const facts: [string, string, string?][] = [
-    ['Item', titleCase(job.item_type || '—')],
+    job.contents_declared === false
+      ? ['Contents', 'Not declared by sender', titleCase(job.item_type || '')]
+      : declared
+        ? ['Declared contents', declared, titleCase(job.item_type || '')]
+        : ['Item', titleCase(job.item_type || '—')],
     ['Service', titleCase(job.urgency || '—')],
     ['Driver', driver?.full_name || `${brand} courier`, vehicle],
   ];
   const fw = CW / 3;
-  ensure(16);
-  facts.forEach(([l, v, s], i) => {
+  // A declared description may need a second line; everything else stays on one.
+  font(10, 'bold');
+  const factLines = facts.map(([, v]) => wrap(v, fw - 4).slice(0, 2));
+  const extra = Math.max(...factLines.map(l => l.length)) > 1 ? 4.2 : 0;
+  ensure(16 + extra);
+  facts.forEach(([l, , s], i) => {
     const x = M + i * fw;
     label(l, x, y + 3);
     font(10, 'bold');
-    doc.text(wrap(v, fw - 4)[0], x, y + 8.5);
-    if (s) { font(8.5, 'normal', muted); doc.text(wrap(s, fw - 4)[0], x, y + 12.6); }
+    factLines[i].forEach((line, k) => doc.text(line, x, y + 8.5 + k * 4.2));
+    if (s) { font(8.5, 'normal', muted); doc.text(wrap(s, fw - 4)[0], x, y + 12.6 + (factLines[i].length - 1) * 4.2); }
   });
-  y += 15;
+  y += 15 + extra;
 
   // ── Stops (multi-stop) ──
   if (multi) {
@@ -715,6 +727,8 @@ export const SAMPLE_COC_JOB: CocJobData = (() => {
     pickup_lat: 25.2116, pickup_lng: 55.2797,
     delivery_lat: 24.5005, delivery_lng: 54.3896,
     item_type: 'documents',
+    item_description: 'Signed share purchase agreement, 3 originals',
+    contents_declared: true,
     urgency: 'immediate',
     created_at: at(0),
     sender_ready_at: at(8),

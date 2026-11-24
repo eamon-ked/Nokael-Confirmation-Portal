@@ -209,6 +209,8 @@ select.campaign { border: 1.5px solid var(--line); border-radius: var(--radius-s
 }
 .book-choices button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 .book-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.book-check { display: flex !important; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 13px; }
+.book-check input { width: auto; margin-top: 2px; }
 .book-fieldset legend { padding: 0; margin-bottom: 6px; font-weight: 700; color: var(--navy); font-size: 0.95rem; }
 .book-done { display: grid; gap: 12px; justify-items: start; }
 .book-done h2 { margin: 0; color: var(--navy); }

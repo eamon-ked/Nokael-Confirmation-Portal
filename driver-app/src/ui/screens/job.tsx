@@ -491,7 +491,7 @@ function NavigateButton({ job, hero = false, note }: { job: Job; hero?: boolean;
   // Hero: the big leading button, sized like PrimaryActionButton, for the drive to drop-off.
   if (hero) {
     return (
-      <Tap onClick={() => ExternalActions.navigate(target.address)} color="var(--orange)" elevation={8} className="full">
+      <Tap onClick={() => ExternalActions.navigate(target)} color="var(--orange)" elevation={8} className="full">
         <div className="col" style={{ alignItems: "center", gap: 10, padding: "32px 16px" }}>
           {note && <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.9)" }}>{note}</span>}
           <Emoji size={52}>🗺️</Emoji>
@@ -502,7 +502,7 @@ function NavigateButton({ job, hero = false, note }: { job: Job; hero?: boolean;
     );
   }
   return (
-    <Tap onClick={() => ExternalActions.navigate(target.address)} color="var(--orange)" elevation={4} className="full">
+    <Tap onClick={() => ExternalActions.navigate(target)} color="var(--orange)" elevation={4} className="full">
       <div className="row" style={{ justifyContent: "center", gap: 16, padding: "20px 0" }}>
         <Emoji size={36}>🗺️</Emoji>
         <div className="col">

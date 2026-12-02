@@ -350,9 +350,16 @@ export const ExternalActions = {
     window.location.href = `sms:${clean(phone)}`;
     return true;
   },
-  /** Opens turn-by-turn directions (Google Maps app if installed, otherwise the website). */
-  navigate(address: string) {
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+  /**
+   * Opens turn-by-turn directions (Google Maps app if installed, otherwise the
+   * website). Goes to the job's pin when it has one: searching the address text
+   * can land somewhere else (an unnamed farm pin became "Sweihan").
+   */
+  navigate(place: { address: string; latitude: number | null; longitude: number | null }) {
+    const { latitude: lat, longitude: lng } = place;
+    const hasPin = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+    const destination = hasPin ? `${lat},${lng}` : place.address;
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
     const opened = window.open(url, "_blank", "noopener");
     if (!opened) window.location.href = url;
   },

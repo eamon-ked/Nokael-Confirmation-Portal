@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.2.0",
+  "versionCode": 10,
+  "versionName": "1.2.1",
   "minVersionCode": 4,
   "apkUrl": "https://coc.nokael.com/android/nokael-driver.apk",
-  "notes": "Clearer wrong-code messages: if a client gives you the other person's code (for example the recipient's code at pickup), the app tells you whose code it is and which one to ask for."
+  "notes": "Navigate now goes to the exact pin dispatch set for each pickup and drop-off, not just the address text."
 }

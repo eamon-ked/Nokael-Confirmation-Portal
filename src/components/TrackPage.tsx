@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '@/src/lib/supabase';
 import { formatClock, formatUAETime, formatWindow, windowFit } from '@/src/lib/utils';
-import { Job, TrackStop, TrackWait, isStopJob } from '@/src/types';
+import { Job, TrackPayment, TrackStop, TrackWait, isStopJob } from '@/src/types';
 import { BOOK_URL, LINK_EXPIRY_HOURS, isLinkExpired, redirectToBooking } from '@/src/lib/constants';
 import { useOrgForToken, orgBrand, orgDispatchNumber, orgLogoUrl, orgTimeZone } from '@/src/lib/org';
 import { appUrl, getFeedback, issueAppToken, store } from '@/src/lib/clientApp';
@@ -43,6 +43,7 @@ import ShareLocation from './ShareLocation';
 
 /**
  * Client tracking page — /:token/track (sender) or /:token/track?for=recipient.
+ * The booker's link (token_client_booker) shows both codes and the payment.
  *
  * Shared by dispatch from the dashboard. Read-only: it never confirms a step,
  * it only shows status, the live driver position, contact buttons, the
@@ -51,7 +52,7 @@ import ShareLocation from './ShareLocation';
  * by which token get_job_by_token was called with.
  */
 
-type Party = 'sender' | 'recipient';
+type Party = 'sender' | 'recipient' | 'booker';
 
 const ACTIVE_POLL_MS = 20000;
 const AT_POINT_POLL_MS = 8000;
@@ -118,7 +119,7 @@ function headline(job: Job, stage: number, party: Party): { title: string; sub: 
       return {
         title: 'Booking confirmed',
         // The sender's pickup window is listed under the headline.
-        sub: pickupWindow && party === 'sender'
+        sub: pickupWindow && party !== 'recipient'
           ? 'A driver will be assigned before your pickup window.'
           : job.scheduled_pickup_at
             ? `Pickup scheduled for ${formatUAETime(job.scheduled_pickup_at)}. A driver will be assigned shortly.`
@@ -169,12 +170,12 @@ function stopHeadline(job: Job): { title: string; sub: string } {
   return { title: 'Driver on the way to stop 1', sub: `Heading to ${where}.` };
 }
 
-/** The windows this party cares about: the sender both, the recipient only delivery. */
+/** The windows this party cares about: the sender and booker both, the recipient only delivery. */
 function windowLines(job: Job, party: Party): { label: string; value: string }[] {
   const lines = [];
   const pickup = formatWindow(job.pickup_window_start, job.pickup_window_end);
   const delivery = formatWindow(job.delivery_window_start, job.delivery_window_end);
-  if (party === 'sender' && pickup) lines.push({ label: 'Pickup window', value: pickup });
+  if (party !== 'recipient' && pickup) lines.push({ label: 'Pickup window', value: pickup });
   if (delivery) lines.push({ label: 'Delivery window', value: delivery });
   return lines;
 }
@@ -217,7 +218,7 @@ export default function TrackPage() {
   useEffect(() => {
     if (!token) return;
     supabase.rpc('link_party', { p_token: token }).then(({ data, error: err }) => {
-      if (!err && (data === 'sender' || data === 'recipient')) setTokenParty(data);
+      if (!err && (data === 'sender' || data === 'recipient' || data === 'booker')) setTokenParty(data);
     });
   }, [token]);
   const party: Party = tokenParty ?? (search.get('for') === 'recipient' ? 'recipient' : 'sender');
@@ -472,7 +473,7 @@ export default function TrackPage() {
     : multi
       ? myNextStop && !myNextStop.arrived_at ? { place: myNextStop.kind === 'pickup' ? 'pickup' : 'drop-off', hasPin: hasPoint(myNextStop.lat, myNextStop.lng) } : null
       // One-way: only a sender or recipient link (not the general tracking link).
-      : !tokenParty ? null
+      : !tokenParty || party === 'booker' ? null
       : party === 'sender'
         ? !job.driver_arrived_pickup_at && !job.driver_pickup_at && !job.client_pickup_at ? { place: 'pickup', hasPin: hasPoint(job.pickup_lat, job.pickup_lng) } : null
         : !job.driver_arrived_delivery_at && !job.driver_delivery_at && !job.client_delivery_at ? { place: 'drop-off', hasPin: hasPoint(job.delivery_lat, job.delivery_lng) } : null;
@@ -522,7 +523,7 @@ export default function TrackPage() {
         <section className="nokael-card space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="info-label">Job {job.job_ref}</p>
+              <p className="info-label">Job {job.job_ref}{party === 'booker' && ' · You booked this'}</p>
               <h1 className="text-[26px] font-bold text-nokael-primary leading-tight">
                 {closed ? (job.status === 'returned' ? 'Returning to sender' : 'Job cancelled') : title}
               </h1>
@@ -691,6 +692,10 @@ export default function TrackPage() {
           </p>
         )}
 
+        {/* Booker: both codes (or every stop's) and what is owed */}
+        {party === 'booker' && isActive && <BookerCodes job={job} stage={stage} copied={copied} onCopy={copy} />}
+        {party === 'booker' && job.payment && !closed && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
+
         {/* Sender: tell the driver the package is ready */}
         {!multi && party === 'sender' && isActive && stage < 2 && (
           job.sender_ready_at ? (
@@ -801,7 +806,7 @@ export default function TrackPage() {
                       </p>
                       <p className="info-value">{s.address}{s.emirate ? `, ${s.emirate}` : ''}</p>
                       <p className="text-[12px] text-nokael-text-muted">
-                        {[s.mine ? s.contact_name : s.company, s.item_note,
+                        {[s.mine || party === 'booker' ? s.contact_name || s.company : s.company, s.item_note,
                           s.handed_at ? `${s.kind === 'pickup' ? 'Collected' : 'Delivered'} ${formatUAETime(s.handed_at)}`
                             : s.skipped_at ? 'Not visited (job ended early)'
                             : s.arrived_at ? `Driver arrived ${formatUAETime(s.arrived_at)}` : null,
@@ -924,5 +929,115 @@ function ReviewPopup({ token, staff, onClose }: { token: string; staff: boolean;
         <ReviewCard token={token} staff={staff} />
       </div>
     </div>
+  );
+}
+
+/**
+ * Booker link: both handover codes (one-way) or every stop's code (multi-stop),
+ * each marked used once its handover is done. The booker often relays them,
+ * so the card says who each one is for.
+ */
+function BookerCodes({ job, stage, copied, onCopy }: {
+  job: Job; stage: number; copied: string | null; onCopy: (text: string, key: string) => void;
+}) {
+  type Row = { key: string; label: string; hint: string; code?: string | null; usedAt?: string | null; here: boolean };
+  const rows: Row[] = isStopJob(job)
+    ? (job.stops ?? []).filter(s => !s.skipped_at).map(s => ({
+        key: s.id,
+        label: `Stop ${s.seq} · ${s.kind === 'pickup' ? 'pickup' : 'drop-off'} code`,
+        hint: s.kind === 'pickup' ? 'Given to the driver when the item is handed over' : 'Given to the driver once the item is received',
+        code: s.otp,
+        usedAt: s.handed_at,
+        here: !!s.arrived_at && !s.handed_at,
+      }))
+    : [
+        {
+          key: 'pickup', label: 'Pickup code', hint: 'Give to the driver at collection',
+          code: job.otp_pickup, usedAt: job.driver_pickup_at || job.client_pickup_at,
+          here: !!job.driver_arrived_pickup_at && stage < 2,
+        },
+        {
+          key: 'delivery', label: 'Delivery code', hint: 'Give to the driver at drop-off',
+          code: job.otp_delivery, usedAt: job.client_delivery_at || job.driver_delivery_at,
+          here: stage === 3,
+        },
+      ];
+  if (!rows.some(r => r.code || r.usedAt)) return null;
+  return (
+    <section className="nokael-card space-y-3">
+      <div className="flex items-center gap-2">
+        <Key className="w-4 h-4 text-nokael-accent" />
+        <p className="font-semibold text-nokael-primary">Handover codes</p>
+      </div>
+      <p className="text-[13px] text-nokael-text-muted">
+        You booked this delivery, so you can see every code. Pass each one only to the person at that handover, or give it to
+        the driver yourself if you are there. {orgBrand()} will never ask for a code by phone.
+      </p>
+      <ul className="space-y-2.5">
+        {rows.map(r => (
+          <li key={r.key} className={`rounded-xl border px-3 py-2.5 ${r.here && !r.usedAt ? 'border-nokael-accent ring-2 ring-nokael-accent/30' : 'border-nokael-border'}`}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-nokael-primary">{r.label}</p>
+                <p className="text-[12px] text-nokael-text-muted">
+                  {r.usedAt ? `Used ${formatUAETime(r.usedAt)}` : r.here ? 'Driver is there now' : r.hint}
+                </p>
+              </div>
+              {r.usedAt ? (
+                <CheckCircle2 className="w-5 h-5 text-nokael-success shrink-0" aria-label="Used" />
+              ) : r.code ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xl font-bold tracking-[0.25em] text-nokael-primary">{r.code.trim()}</span>
+                  <button onClick={() => onCopy(r.code!.trim(), `otp-${r.key}`)} className="h-11 w-11 rounded-xl border border-nokael-border bg-white flex items-center justify-center text-nokael-primary" aria-label={`Copy ${r.label}`}>
+                    {copied === `otp-${r.key}` ? <CheckCircle2 className="w-5 h-5 text-nokael-success" /> : <Copy className="w-5 h-5" />}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Booker link: what is owed for this job. Overdue is judged in the company's time zone. */
+function PaymentCard({ payment, jobRef }: { payment: TrackPayment; jobRef: string }) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: orgTimeZone() });
+  const paid = payment.status === 'paid';
+  const overdue = !paid && payment.status !== 'unbilled' && !!payment.due_date && payment.due_date < today;
+  const dueText = payment.due_date
+    ? new Date(`${payment.due_date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+  const amount = payment.amount != null ? money(Number(payment.amount), payment.currency) : null;
+  const state = paid
+    ? { text: payment.paid_at ? `Paid ${formatUAETime(payment.paid_at)}` : 'Paid', cls: 'text-nokael-success bg-nokael-success/10' }
+    : overdue
+      ? { text: `Overdue since ${dueText}`, cls: 'text-red-700 bg-red-50' }
+      : payment.status === 'unbilled'
+        ? { text: 'Invoice to follow', cls: 'text-nokael-text-muted bg-slate-100' }
+        : { text: dueText ? `Due by ${dueText}` : 'Due', cls: 'text-amber-800 bg-amber-50' };
+  return (
+    <section className="nokael-card space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-semibold text-nokael-primary">Payment</p>
+        <span className={`text-[12px] font-semibold px-2.5 py-1 rounded-full ${state.cls}`}>{state.text}</span>
+      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        {amount && (
+          <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Amount</dt><dd className="font-semibold text-nokael-primary">{amount}</dd></div>
+        )}
+        {payment.invoice_number && (
+          <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Invoice</dt><dd className="font-semibold text-nokael-primary">{payment.invoice_number}</dd></div>
+        )}
+      </dl>
+      {!paid && (
+        <a href={wa(orgDispatchNumber(), `Hi ${orgBrand()}, about payment for job ${jobRef}${payment.invoice_number ? ` (${payment.invoice_number})` : ''}.`)}
+          target="_blank" rel="noopener noreferrer"
+          className="flex items-center justify-center gap-2 rounded-xl border border-nokael-border px-4 min-h-[44px] text-sm font-semibold text-nokael-accent no-underline hover:bg-nokael-accent-light">
+          <MessageSquare className="w-4 h-4" /> Ask dispatch about payment
+        </a>
+      )}
+    </section>
   );
 }

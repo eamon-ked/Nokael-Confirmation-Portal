@@ -80,6 +80,21 @@ export interface Job {
   // per point the driver waited at, and the company's policy.
   waits?: TrackWait[] | null;
   waiting_policy?: WaitingPolicy | null;
+  // Booker link only (supabase-booker-link.sql in nokael-concierge-V2): the
+  // person who booked sees both handover codes and what is owed. Null on
+  // every other link.
+  otp_pickup?: string | null;
+  otp_delivery?: string | null;
+  payment?: TrackPayment | null;
+}
+
+export interface TrackPayment {
+  status: 'paid' | 'due' | 'overdue' | 'unbilled';
+  amount: number | null;
+  currency: string;
+  due_date: string | null;
+  invoice_number: string | null;
+  paid_at: string | null;
 }
 
 export interface WaitingPolicy {

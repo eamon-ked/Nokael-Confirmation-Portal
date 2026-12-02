@@ -176,7 +176,7 @@ export function ReviewCard({ token, staff }: { token: string; staff: boolean }) 
  * recipient has just seen the service work, so their card pitches sending
  * with us rather than "another" delivery.
  */
-export default function AfterDelivery({ token, staff, party = 'sender', hideReview = false }: { token: string; staff: boolean; party?: 'sender' | 'recipient'; hideReview?: boolean }) {
+export default function AfterDelivery({ token, staff, party = 'sender', hideReview = false }: { token: string; staff: boolean; party?: 'sender' | 'recipient' | 'booker'; hideReview?: boolean }) {
   const [appToken, setAppToken] = useState<string | null>(null);
   const [canPrompt, setCanPrompt] = useState(hasInstallPrompt);
   const [installed, setInstalled] = useState(false);

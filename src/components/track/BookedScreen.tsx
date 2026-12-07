@@ -14,7 +14,10 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
   const openNoGps = !!job.driver_id && v.live && !v.hasDriverPos;
   const sub = openNoGps
     ? `Tracking is open. Live location appears once ${v.driverFirst || 'your driver'} starts moving.`
-    : v.sub;
+    // The card below says when tracking starts, so the line under the title doesn't repeat it.
+    : job.driver_id && !v.live && job.tracking_opens_at && !v.multi
+      ? `${v.driverFirst || 'Your driver'} will collect from ${job.pickup_location}.`
+      : v.sub;
   // The recipient's code waits until the driver is close to them (it is in Trip details).
   const recipientEarly = !v.multi && v.party === 'recipient';
 

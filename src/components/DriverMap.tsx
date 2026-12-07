@@ -39,8 +39,15 @@ function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
   if (coords.length < 2) return [coords, []];
   let m = 0;
   for (let i = coords.length - 1; i > 0; i--) {
-    m += metersBetween(coords[i - 1], coords[i]);
-    if (m >= DASHED_TAIL_M) return [coords.slice(0, i), coords.slice(i - 1)];
+    const seg = metersBetween(coords[i - 1], coords[i]);
+    if (m + seg >= DASHED_TAIL_M) {
+      // The split falls inside this segment: cut it exactly DASHED_TAIL_M from the end.
+      const t = seg ? (DASHED_TAIL_M - m) / seg : 0;
+      const a = coords[i], b = coords[i - 1];
+      const cut: LatLng = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return [[...coords.slice(0, i), cut], [cut, ...coords.slice(i)]];
+    }
+    m += seg;
   }
   return [[], coords];
 }
@@ -50,16 +57,18 @@ function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
  * notice its box changing size (the map slides and shrinks between screens),
  * so a ResizeObserver tells it, then the view is re-fitted.
  */
-function FitView({ points, fitKey, recenter }: { points: LatLng[]; fitKey: string; recenter: number }) {
+function FitView({ points, fitKey, recenter, padLeft }: { points: LatLng[]; fitKey: string; recenter: number; padLeft: number }) {
   const map = useMap();
   const pointsRef = useRef(points);
   pointsRef.current = points;
+  const padRef = useRef(padLeft);
+  padRef.current = padLeft;
   const fit = useRef(() => {});
   fit.current = () => {
     const pts = pointsRef.current;
     if (!pts.length) return;
     if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 15), { animate: false });
-    else map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 17, animate: false });
+    else map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40 + padRef.current, 40], paddingBottomRight: [40, 40], maxZoom: 17, animate: false });
   };
 
   useEffect(() => {
@@ -73,7 +82,7 @@ function FitView({ points, fitKey, recenter }: { points: LatLng[]; fitKey: strin
     return () => { ro.disconnect(); clearTimeout(timer); };
   }, [map]);
 
-  useEffect(() => { fit.current(); }, [fitKey, recenter]);
+  useEffect(() => { fit.current(); }, [fitKey, recenter, padLeft]);
   return null;
 }
 
@@ -88,9 +97,11 @@ interface DriverMapProps {
   /** The pin this screen is about (pickup, drop-off or a stop). */
   target?: LatLng | null;
   className?: string;
+  /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
+  padLeft?: number;
 }
 
-export default function DriverMap({ job, route: given, target: givenTarget, className = '' }: DriverMapProps) {
+export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0 }: DriverMapProps) {
   const standalone = !given;
   const own = useLiveRoute(standalone ? job : null, standalone ? validPoint(job.driver_lat, job.driver_lng) : null, job.driver_updated_at);
   const route = given ?? own;
@@ -147,7 +158,7 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         ))}
         {driver && <Marker position={driver} icon={driverIcon} zIndexOffset={1000} />}
 
-        <FitView points={points} fitKey={fitKey} recenter={recenter} />
+        <FitView points={points} fitKey={fitKey} recenter={recenter} padLeft={padLeft} />
       </MapContainer>
 
       <div ref={btnRef} className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">

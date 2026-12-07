@@ -82,12 +82,17 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
     return () => document.documentElement.classList.remove('track-locked');
   }, []);
 
-  // A short buzz the first time the code screen comes up for a point.
+  // A short buzz when the code screen comes up while the client is watching
+  // (not when the page opens on it). Browsers only allow it after a tap on the page.
   const buzzed = useRef(new Set<string>());
+  const firstRender = useRef(true);
   useEffect(() => {
+    const first = firstRender.current;
+    firstRender.current = false;
     if (!atPoint || !p.key || buzzed.current.has(p.key)) return;
     buzzed.current.add(p.key);
-    if (!d.staffView && !reduce) navigator.vibrate?.(150);
+    const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
+    if (!first && activated && !d.staffView && !reduce) navigator.vibrate?.(150);
   }, [atPoint, p.key, d.staffView, reduce]);
 
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -112,7 +117,7 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
       {showMap && (
         <motion.div className="absolute z-0" initial={false} animate={box.map} transition={transition}>
           <Suspense fallback={<div className="w-full h-full bg-slate-100 animate-pulse" />}>
-            <DriverMap job={job} route={route} target={p.target} />
+            <DriverMap job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0} />
           </Suspense>
         </motion.div>
       )}

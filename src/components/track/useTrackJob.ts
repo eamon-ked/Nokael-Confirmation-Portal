@@ -88,7 +88,7 @@ export function useTrackJob(token: string | undefined, enabled = true) {
     if (err) {
       setError(isSupabaseConfigured ? 'We could not load this job right now. Please refresh, or contact dispatch.' : 'This tracking page is not configured. Please contact Nokael dispatch.');
     } else if (!data) {
-      setError(`This tracking link is invalid or has expired. Please contact ${orgBrand()} dispatch for a new link.`);
+      setError(`The link may be wrong or has expired. ${orgBrand()} dispatch can send you a new one.`);
     } else {
       setJob(data as Job);
       setError(null);

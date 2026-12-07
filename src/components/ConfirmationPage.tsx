@@ -1,4 +1,5 @@
 import { useState, useEffect, Suspense, lazy } from 'react';
+import BrandedNotice from './BrandedNotice';
 import { useParams, Link } from 'react-router-dom';
 import { useLinkSeen } from '@/src/lib/linkSeen';
 import { supabase, isSupabaseConfigured } from '@/src/lib/supabase';
@@ -1178,7 +1179,7 @@ export default function ConfirmationPage() {
             // Expired: the tracking page shows client links a survey + install
             // card, and sends driver links on to booking.
             if (isLinkExpired(supabaseError)) { await removeCachedJob(token!).catch(() => {}); window.location.replace(`/${token}/track`); return; }
-            if (supabaseError.code === 'PGRST116') { setError('Security Error: Invalid or expired access link. Please check the link or contact dispatch.'); setLoading(false); return; }
+            if (supabaseError.code === 'PGRST116') { setError('The link may be wrong or has expired. Dispatch can send you a new one.'); setLoading(false); return; }
             if (supabaseError.message?.includes('failed to fetch') || supabaseError.message?.includes('NetworkError')) throw new Error('NETWORK_ERROR');
             throw supabaseError;
           }
@@ -1362,23 +1363,11 @@ export default function ConfirmationPage() {
   // messaging would send staff chasing a signal problem that doesn't exist.
   if (configError) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center px-6">
-        <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center">
-          <AlertCircle className="w-8 h-8 text-red-500" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold text-nokael-primary">App Not Configured</h1>
-          <p className="text-nokael-text-muted text-sm max-w-md mx-auto">
-            This app can't reach the Nokael server because it was deployed without valid
-            server credentials. <strong>This is not a signal or internet problem</strong> — reloading
-            or moving to a different location will not help. Please contact support so this
-            build can be redeployed correctly.
-          </p>
-        </div>
-        <a href={`https://wa.me/${orgDispatchNumber()}`} className="nokael-button bg-[#059669] gap-2 flex items-center">
-          <MessageSquare className="w-5 h-5" />WhatsApp Nokael Dispatch
-        </a>
-      </div>
+      <BrandedNotice
+        tone="error"
+        title="App not configured"
+        message={<>This app can’t reach the {orgBrand()} server because it was deployed without valid server credentials. <strong>This is not a signal or internet problem</strong>, so reloading won’t help. Please contact dispatch.</>}
+      />
     );
   }
 
@@ -1393,33 +1382,23 @@ export default function ConfirmationPage() {
 
   if (isLocked) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-8 text-center px-6">
-        <div className="w-20 h-20 bg-red-50 rounded-2xl flex items-center justify-center shadow-inner">
-          <Lock className="w-10 h-10 text-red-500" />
-        </div>
-        <div className="space-y-3">
-          <h1 className="text-2xl font-black text-nokael-primary uppercase tracking-tighter italic">SECURITY LOCKOUT</h1>
-          <p className="text-nokael-text-muted text-sm leading-relaxed max-w-[300px]">Too many incorrect secure code attempts. For safety, this job has been locked. Please contact our operations team to verify and reset.</p>
-        </div>
-        <a href={`https://wa.me/${orgDispatchNumber()}`} className="nokael-button bg-[#059669] gap-2 flex items-center">
-          <MessageSquare className="w-5 h-5" />WhatsApp Nokael Dispatch
-        </a>
-      </div>
+      <BrandedNotice
+        tone="error" icon="lock"
+        title="Job locked for safety"
+        message="Too many incorrect codes were entered, so this job has been locked. Please contact dispatch to verify and reset it."
+        waText={`Hi ${orgBrand()}, my job link is locked after too many code attempts.`}
+      />
     );
   }
 
   if (!isValidStep || !job) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center px-6">
-        <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center">
-          <AlertCircle className="w-8 h-8 text-slate-400" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold text-nokael-primary">{error ? 'Unable to Load Job' : 'Invalid Link'}</h1>
-          <p className="text-nokael-text-muted text-sm max-w-md mx-auto">{error || 'This link is not valid or has expired.'}</p>
-        </div>
-        <a href={`https://wa.me/${orgDispatchNumber()}`} className="text-nokael-accent font-bold text-sm underline underline-offset-4">Contact {orgBrand()} Dispatch</a>
-      </div>
+      <BrandedNotice
+        tone={error ? 'warn' : 'muted'}
+        title={error ? 'Unable to load this job' : 'This link isn’t working'}
+        message={error || 'The link may be wrong or has expired. Dispatch can send you a new one.'}
+        waText={`Hi ${orgBrand()}, my job link is not working.`}
+      />
     );
   }
 

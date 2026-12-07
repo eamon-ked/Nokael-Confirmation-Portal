@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import BrandedNotice from './BrandedNotice';
+import { orgBrand } from '@/src/lib/org';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '@/src/lib/supabase';
 import { cacheJobData, getCachedJob, isOnline, checkServerReachable, setupConnectivityListeners } from '@/src/lib/offline';
@@ -155,7 +157,7 @@ export default function DriverHub() {
       if (isOnline()) {
         const { data, error: rpcError } = await supabase.rpc('get_job_by_token', { p_token: token }).single();
         if (rpcError || !data) {
-          setError('Security Error: Invalid or expired access link. Please check the link or contact dispatch.');
+          setError('The link may be wrong or has expired. Dispatch can send you a new one.');
           setJob(null);
           return;
         }
@@ -228,21 +230,11 @@ export default function DriverHub() {
 
   if (configError) {
     return (
-      <div style={{ fontFamily: APPLE_FONT_STACK }} className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center px-6">
-        <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center">
-          <AlertCircle className="w-8 h-8 text-red-500" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="text-[20px] font-semibold text-nokael-primary">App Not Configured</h1>
-          <p className="text-nokael-text-muted text-[14px] max-w-md mx-auto">
-            This app can't reach the Nokael server because it was deployed without valid
-            server credentials. Please contact support so this build can be redeployed correctly.
-          </p>
-        </div>
-        <a href={DISPATCH_WA_URL} className="nokael-button bg-[#059669] gap-2 flex items-center">
-          <MessageSquare className="w-5 h-5" />WhatsApp Nokael Dispatch
-        </a>
-      </div>
+      <BrandedNotice
+        tone="error"
+        title="App not configured"
+        message={`This app can’t reach the ${orgBrand()} server because it was deployed without valid server credentials. Please contact dispatch.`}
+      />
     );
   }
 
@@ -257,16 +249,12 @@ export default function DriverHub() {
 
   if (!job) {
     return (
-      <div style={{ fontFamily: APPLE_FONT_STACK }} className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center px-6">
-        <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center">
-          <AlertCircle className="w-8 h-8 text-slate-400" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="text-[20px] font-semibold text-nokael-primary">Unable to Load Job</h1>
-          <p className="text-nokael-text-muted text-[14px] max-w-md mx-auto">{error || 'This link is not valid or has expired.'}</p>
-        </div>
-        <a href={DISPATCH_WA_URL} className="text-nokael-accent font-medium text-[14px] underline underline-offset-4">Contact Nokael Dispatch</a>
-      </div>
+      <BrandedNotice
+        tone={error ? 'warn' : 'muted'}
+        title="Unable to load this job"
+        message={error || 'The link may be wrong or has expired. Dispatch can send you a new one.'}
+        waText={`Hi ${orgBrand()}, my driver link is not working.`}
+      />
     );
   }
 

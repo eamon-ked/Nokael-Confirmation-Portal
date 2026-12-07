@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import BrandedNotice from './BrandedNotice';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AlertCircle, MessageSquare, Phone, Share2 } from 'lucide-react';
@@ -128,16 +129,11 @@ export default function TrackPage() {
 
   if (!view || !p || !token || (!mock && d.error)) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center p-4">
-        <div className="nokael-card max-w-md w-full text-center space-y-4 py-10">
-          <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
-          <p className="text-nokael-text-main">{d.error}</p>
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <ActionButton href={tel(orgDispatchNumber())} icon={Phone} label="Call dispatch" />
-            <ActionButton href={wa(orgDispatchNumber(), `Hi ${orgBrand()}, my tracking link is not working.`)} icon={MessageSquare} label="WhatsApp" />
-          </div>
-        </div>
-      </div>
+      <BrandedNotice
+        title="This tracking link isn’t working"
+        message={d.error || `The link may be wrong or has expired. ${orgBrand()} dispatch can send you a new one.`}
+        waText={`Hi ${orgBrand()}, my tracking link is not working.`}
+      />
     );
   }
 

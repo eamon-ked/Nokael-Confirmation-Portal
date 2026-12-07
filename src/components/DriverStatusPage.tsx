@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, type FormEvent } from 'react';
+import BrandedNotice from './BrandedNotice';
+import { orgBrand } from '@/src/lib/org';
 import { useParams, Link } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '@/src/lib/supabase';
 import { DISPATCH_WA_URL } from '@/src/lib/constants';
@@ -219,20 +221,17 @@ export default function DriverStatusPage() {
   };
 
   if (configError) {
-    return (
-      <div style={{ fontFamily: APPLE_FONT_STACK }} className="flex flex-col items-center justify-center min-h-[100dvh] gap-6 text-center px-6">
-        <AlertCircle className="w-8 h-8 text-red-500" />
-        <p className="text-nokael-text-muted text-[14px] max-w-md mx-auto">App not configured. Contact dispatch.</p>
-      </div>
-    );
+    return <BrandedNotice tone="error" title="App not configured" message="This app can’t reach the server. Please contact dispatch." />;
   }
 
   if (!driverId) {
     return (
-      <div style={{ fontFamily: APPLE_FONT_STACK }} className="flex flex-col items-center justify-center min-h-[100dvh] gap-6 text-center px-6">
-        <AlertCircle className="w-8 h-8 text-slate-400" />
-        <p className="text-nokael-text-muted text-[14px] max-w-md mx-auto">Missing driver link. Use the link dispatch sent you on WhatsApp.</p>
-      </div>
+      <BrandedNotice
+        tone="muted"
+        title="Missing driver link"
+        message="Use the link dispatch sent you on WhatsApp."
+        waText={`Hi ${orgBrand()}, I need my driver status link.`}
+      />
     );
   }
 

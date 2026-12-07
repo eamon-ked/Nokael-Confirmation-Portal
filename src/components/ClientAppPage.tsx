@@ -1,4 +1,5 @@
 import PlaceField, { type LatLng, type PlaceValue } from './PlaceField';
+import BrandedNotice from './BrandedNotice';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Loader2, MapPin, MessageSquare, Package, Plus, Repeat2, Share, SquarePlus } from 'lucide-react';
@@ -67,15 +68,11 @@ export default function ClientAppPage() {
 
   if (error) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center p-4">
-        <div className="nokael-card max-w-md w-full text-center space-y-4 py-10">
-          <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
-          <p className="text-nokael-text-main">{error}</p>
-          <a href={wa(orgDispatchNumber(), `Hi ${orgBrand()}, I'd like to book a delivery.`)} target="_blank" rel="noopener noreferrer" className="nokael-button gap-2 no-underline">
-            <MessageSquare className="w-5 h-5" /> WhatsApp us
-          </a>
-        </div>
-      </div>
+      <BrandedNotice
+        title="This link isn’t working"
+        message={error}
+        waText={`Hi ${orgBrand()}, I'd like to book a delivery.`}
+      />
     );
   }
   if (!data || !appToken) {

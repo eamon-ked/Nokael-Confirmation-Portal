@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import BrandedNotice from './BrandedNotice';
 import { useParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Download, Loader2, MessageSquare } from 'lucide-react';
 import { orgBrand, orgDispatchNumber, orgLogoUrl, setOrg } from '@/src/lib/org';
@@ -35,15 +36,11 @@ export default function CertificatePage() {
 
   if (error) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center p-4">
-        <div className="nokael-card max-w-md w-full text-center space-y-4 py-10">
-          <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
-          <p className="text-nokael-text-main">{error}</p>
-          <a href={wa(orgDispatchNumber(), `Hi ${orgBrand()}, I need my delivery certificate.`)} target="_blank" rel="noopener noreferrer" className="nokael-button gap-2 no-underline">
-            <MessageSquare className="w-5 h-5" /> WhatsApp dispatch
-          </a>
-        </div>
-      </div>
+      <BrandedNotice
+        title="Certificate not available"
+        message={error}
+        waText={`Hi ${orgBrand()}, I need my delivery certificate.`}
+      />
     );
   }
   if (!data) {

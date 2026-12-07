@@ -2,7 +2,7 @@
 // Loaded by TrackPage through a dynamic import inside `import.meta.env.DEV`,
 // so production builds never include it.
 //   /mock/track?mock=booked|assigned|booked_open|enroute|near|arrived|collected|drop_near|drop_arrived|delivered|cancelled|stops
-//     &party=sender|recipient|booker   &wait=free|charged|early   &tick=1 (driver drives toward the pin, 2 s steps)
+//     &party=sender|recipient|booker   &wait=free|warn|grace|charged|early   &tick=1 (driver drives toward the pin, 2 s steps)
 import type { LatLng, LiveRoute } from '@/src/lib/route';
 import type { DriverContact } from '@/src/lib/cocPdf';
 import type { Job, TrackStop, TrackWait } from '@/src/types';
@@ -28,7 +28,7 @@ export const MOCK_DRIVER: DriverContact = {
 
 function wait(kind: string | null, leg: 'pickup' | 'dropoff' | 'stop', stopId: string | null = null): TrackWait[] {
   if (!kind) return [];
-  const arrived = kind === 'charged' ? -22 : kind === 'early' ? -4 : -9;
+  const arrived = kind === 'charged' ? -22 : kind === 'early' ? -4 : kind === 'warn' ? -12.8 : kind === 'grace' ? -15.4 : -9;
   return [{
     id: 'w1', leg, seq: 1, stop_id: stopId, arrived_at: iso(arrived),
     clock_start: kind === 'early' ? iso(11) : iso(arrived), ended_at: null, end_reason: null,

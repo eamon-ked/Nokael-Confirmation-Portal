@@ -9,32 +9,111 @@ import { money, waitView } from '@/src/lib/waiting';
 import { ReviewCard } from '../AfterDelivery';
 import { wa } from './helpers';
 
-/** Live waiting clock once the driver is at a point. */
-export function WaitTimer({ wait, readyHint }: { wait: TrackWait; readyHint?: boolean }) {
+const mmss = (sec: number) => {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/**
+ * Where a wait stands, to the second, by the server's rule (whole minutes;
+ * charge = ceil((minutes - free) / block) × amount): the free minutes counting
+ * down, the minute after them before the first charge, then the charge so far
+ * and when the next one is added. So the client is never surprised by it.
+ */
+export function waitClock(w: TrackWait, now: number) {
+  const v = waitView(w, now);
+  const start = new Date(w.clock_start).getTime();
+  const sec = (now - start) / 1000;
+  const free = w.free_min * 60;
+  const block = Math.max(w.block_min, 1);
+  const amount = money(Number(w.block_aed), w.currency);
+  // The charge goes up when the whole minutes pass free + k·block (k = blocks charged so far).
+  const blocks = Math.ceil(Math.max(0, v.minutes - w.free_min) / block);
+  const nextAt = (w.free_min + blocks * block + 1) * 60;
+  return {
+    v,
+    state: v.early ? 'early' as const : sec < free ? 'free' as const : blocks === 0 ? 'grace' as const : 'charged' as const,
+    freeLeft: mmss(free - sec),
+    freeDone: Math.min(1, Math.max(0, sec / free)),
+    nextIn: mmss(nextAt - sec),
+    amount,
+    rate: `${amount} per started ${w.block_min} min`,
+    charge: money(v.charge, w.currency),
+  };
+}
+
+function useSecond() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15000);
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const v = waitView(wait, now);
-  const arrivedMin = Math.max(0, Math.floor((now - new Date(wait.arrived_at).getTime()) / 60000));
-  const rate = `${money(Number(wait.block_aed), wait.currency)} per ${wait.block_min} min`;
-  const charged = v.overFree && v.charge > 0;
+  return now;
+}
+
+/**
+ * Live waiting clock once the driver is at a point. `compact` is the code
+ * screen's version (no help line, same numbers).
+ */
+export function WaitTimer({ wait, readyHint, compact }: { wait: TrackWait; readyHint?: boolean; compact?: boolean }) {
+  const now = useSecond();
+  const c = waitClock(wait, now);
+  const amber = c.state === 'grace' || c.state === 'charged';
+  const warn = c.state === 'free' && c.freeDone >= 0.8;
   return (
-    <div className={`rounded-2xl px-4 py-3 ${charged ? 'bg-amber-50 border border-amber-200' : 'bg-nokael-accent-light'}`} role="status">
-      <p className={`flex items-center gap-2 text-[17px] font-bold ${charged ? 'text-amber-800' : 'text-nokael-primary'}`}>
-        <Hourglass className={`w-5 h-5 shrink-0 ${charged ? 'text-amber-600' : 'text-nokael-accent'}`} />
-        {v.early
-          ? `Driver arrived ${arrivedMin} min ago`
-          : charged ? `Waiting ${v.minutes} min · ${money(v.charge, wait.currency)} so far` : `Driver waiting ${v.minutes} min`}
-      </p>
-      <p className="text-[13px] text-nokael-text-muted mt-0.5 pl-7">
-        {v.early
-          ? `Early for the window: waiting time counts from ${formatClock(wait.clock_start)}${readyHint ? ', or from when you tap "My package is ready"' : ''}.`
-          : charged
-            ? `The ${wait.free_min} free minutes are over. Waiting is charged at ${rate}.`
-            : `${v.freeLeft} free min left, then ${rate}.`}
-      </p>
+    <div className={`rounded-2xl ${compact ? 'px-3 py-2.5' : 'px-4 py-3'} ${amber ? 'bg-amber-50 border border-amber-200' : 'bg-white border border-nokael-border'}`} role="timer" aria-live="off">
+      {c.state === 'early' ? (
+        <>
+          <p className="flex items-center gap-2 text-[15px] font-bold text-nokael-primary">
+            <Hourglass className="w-4.5 h-4.5 shrink-0 text-nokael-accent" /> Driver arrived early
+          </p>
+          <p className="text-[13px] text-nokael-text-muted mt-0.5">
+            Your {wait.free_min} free minutes start at {formatClock(wait.clock_start)}
+            {readyHint ? ', or when you tap "My package is ready"' : ''}. Then {c.rate}.
+          </p>
+        </>
+      ) : c.state === 'free' ? (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <p className="flex items-center gap-2 text-[14px] font-semibold text-nokael-primary">
+              <Hourglass className={`w-4.5 h-4.5 shrink-0 ${warn ? 'text-amber-600' : 'text-nokael-accent'}`} /> Free waiting time
+            </p>
+            <p className={`font-mono tabular-nums text-[22px] font-bold leading-none ${warn ? 'text-amber-700' : 'text-nokael-primary'}`}>
+              {c.freeLeft}<span className="font-sans text-[12px] font-semibold text-nokael-text-muted"> left</span>
+            </p>
+          </div>
+          <div className="mt-2 h-1.5 rounded-full bg-slate-200 overflow-hidden" aria-hidden>
+            <div className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${warn ? 'bg-amber-500' : 'bg-nokael-accent'}`} style={{ width: `${c.freeDone * 100}%` }} />
+          </div>
+          <p className="text-[12.5px] text-nokael-text-muted mt-1.5">
+            The driver is waiting. After {wait.free_min} free minutes, waiting costs <b className="text-nokael-primary">{c.rate}</b>.
+          </p>
+        </>
+      ) : c.state === 'grace' ? (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <p className="flex items-center gap-2 text-[14px] font-bold text-amber-800">
+              <Hourglass className="w-4.5 h-4.5 shrink-0 text-amber-600" /> Free time is over
+            </p>
+            <p className="font-mono tabular-nums text-[22px] font-bold leading-none text-amber-800">{c.nextIn}</p>
+          </div>
+          <p className="text-[12.5px] text-amber-900 mt-1.5">
+            <b>{c.amount}</b> will be added in {c.nextIn} unless the handover is done. Then {c.rate}.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <p className="flex items-center gap-2 text-[14px] font-bold text-amber-800">
+              <Hourglass className="w-4.5 h-4.5 shrink-0 text-amber-600" /> Waiting charge so far
+            </p>
+            <p className="tabular-nums text-[22px] font-bold leading-none text-amber-800">{c.charge}</p>
+          </div>
+          <p className="text-[12.5px] text-amber-900 mt-1.5">
+            Driver waiting {c.v.minutes} min. Another <b>{c.amount}</b> in <span className="font-mono tabular-nums">{c.nextIn}</span> unless the handover is done.
+          </p>
+        </>
+      )}
     </div>
   );
 }

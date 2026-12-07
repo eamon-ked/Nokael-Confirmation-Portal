@@ -2,39 +2,15 @@
 // else, sized to fit without scrolling (the user's rule, 2026-12-07). When the
 // client drags the map bigger, the help lines fold away so the code and the
 // buttons always stay in view.
-import { forwardRef, useEffect, useState } from 'react';
-import { CheckCircle2, Copy, Eye, EyeOff, Headphones, Hourglass, Key, MessageSquare, Phone } from 'lucide-react';
-import { formatClock } from '@/src/lib/utils';
-import { money, waitView } from '@/src/lib/waiting';
+import { forwardRef, useState } from 'react';
+import { CheckCircle2, Copy, Eye, EyeOff, Headphones, Key, MessageSquare, Phone } from 'lucide-react';
 import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
-import type { TrackWait } from '@/src/types';
 import type { LiveRoute } from '@/src/lib/route';
 import type { ScreenProps } from './common';
 import { codeHelp } from './common';
 import type { PhaseInfo } from './phase';
 import { tel, wa } from './helpers';
-
-/** One line of waiting time under the code (same numbers as WaitTimer). */
-function WaitLine({ wait }: { wait: TrackWait }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15000);
-    return () => clearInterval(t);
-  }, []);
-  const w = waitView(wait, now);
-  const charged = w.overFree && w.charge > 0;
-  const text = w.early
-    ? `Driver is early · waiting counts from ${formatClock(wait.clock_start)}`
-    : charged
-      ? `Waiting ${w.minutes} min · ${money(w.charge, wait.currency)} so far`
-      : `Driver waiting ${w.minutes} min · ${w.freeLeft} free min left, then ${money(Number(wait.block_aed), wait.currency)} per ${wait.block_min} min`;
-  return (
-    <p role="status" className={`flex items-center gap-1.5 text-[13px] font-semibold ${charged ? 'text-amber-700' : 'text-nokael-primary'}`}>
-      <Hourglass className={`w-4 h-4 shrink-0 ${charged ? 'text-amber-600' : 'text-nokael-accent'}`} />
-      <span className="truncate">{text}</span>
-    </p>
-  );
-}
+import { WaitTimer } from './parts';
 
 type Props = ScreenProps & { p: PhaseInfo; route: LiveRoute; compact: boolean };
 
@@ -85,9 +61,11 @@ const AtPointPanel = forwardRef<HTMLDivElement, Props>(function AtPointPanel({ v
             </div>
           )}
         </div>
-        {v.waitingNow && <WaitLine wait={v.waitingNow} />}
         <p className={`at-help text-[12.5px] leading-snug text-nokael-primary/75 ${hide}`}>{help}</p>
       </section>
+
+      {/* No "My package is ready" hint here: that button isn't on the code screen. */}
+      {v.waitingNow && <WaitTimer compact wait={v.waitingNow} />}
 
       <div className="grid grid-cols-2 gap-2">
         {phone ? (

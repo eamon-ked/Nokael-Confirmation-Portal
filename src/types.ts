@@ -57,6 +57,8 @@ export interface Job {
   return_reason?: string | null;
   returned_at?: string | null;
   created_at: string;
+  /** Changes on every job write; the link re-checks a dispatch location request on it. */
+  updated_at?: string | null;
   driver_phone?: string;
   // OTP System Columns
   otp_sender?: string;

@@ -340,10 +340,20 @@ export function ReadyButton({ v, d }: { v: TrackView; d: TrackData }) {
   );
 }
 
+// DEV mock: ?pinreq=1 pretends dispatch asked for the location 2 min before the page opened.
+const MOCK_PIN_REQUEST = import.meta.env.DEV && new URLSearchParams(window.location.search).get('pinreq') === '1'
+  ? new Date(Date.now() - 2 * 60_000).toISOString() : null;
+
 /** Exact location from the person at the stop, until the driver gets there. */
 export function SharePin({ v, d, token }: ScreenProps) {
   if (!v.shareLeg) return null;
-  return <ShareLocation token={token} place={v.shareLeg.place} hasPin={v.shareLeg.hasPin} disabled={d.staffView} onShared={d.refetch} />;
+  const mockRequest = import.meta.env.DEV ? MOCK_PIN_REQUEST : null;
+  return (
+    <ShareLocation
+      token={token} place={v.shareLeg.place} hasPin={v.shareLeg.hasPin} disabled={d.staffView} onShared={d.refetch}
+      version={v.job.updated_at} mockRequest={mockRequest}
+    />
+  );
 }
 
 /** A grey quoted note: what is being carried. */

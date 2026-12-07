@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -99,9 +99,11 @@ interface DriverMapProps {
   className?: string;
   /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
   padLeft?: number;
+  /** More round buttons under the re-centre button (the tracking page's Call button). */
+  controls?: ReactNode;
 }
 
-export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0 }: DriverMapProps) {
+export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, controls }: DriverMapProps) {
   const standalone = !given;
   const own = useLiveRoute(standalone ? job : null, standalone ? validPoint(job.driver_lat, job.driver_lng) : null, job.driver_updated_at);
   const route = given ?? own;
@@ -170,6 +172,7 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         >
           <LocateFixed className="w-5 h-5" />
         </button>
+        {controls}
       </div>
       {standalone && route.minutes != null && !route.stop?.arrived && (
         <span className="absolute bottom-3 left-3 z-[1000] h-9 px-3 rounded-full bg-nokael-primary text-white shadow-md text-[12px] font-semibold inline-flex items-center">

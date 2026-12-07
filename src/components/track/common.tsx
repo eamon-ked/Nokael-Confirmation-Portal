@@ -1,9 +1,9 @@
 // Building blocks shared by the Booked, Live and Delivered screens. The
 // wording and the rules for when each shows are TrackPage.tsx's, unchanged.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Bell, BellRing, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Headphones, Hourglass, Key, Loader2,
-  MessageSquare, PackageCheck, Phone, Quote,
+  MessageSquare, PackageCheck, Phone, Quote, X,
 } from 'lucide-react';
 import { formatUAETime, formatWindow } from '@/src/lib/utils';
 import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
@@ -45,39 +45,83 @@ export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
 }
 
 /**
- * One big black Call button, then WhatsApp and Support. The driver's phone only
- * once tracking is open (as today); otherwise the big button calls dispatch.
+ * Who the client can reach, said in full on every option, so nobody has to
+ * guess whether "WhatsApp" means the driver or the office. The driver's phone
+ * only once tracking is open (as before).
  */
-export function CallButtons({ v }: { v: TrackView }) {
+export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void }) {
   const phone = v.isActive && v.live ? v.driver?.phone : null;
+  const name = v.driverFirst || 'the driver';
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const row = 'flex items-center gap-3 w-full min-h-[56px] px-4 rounded-2xl bg-white border border-nokael-border text-left no-underline active:scale-[0.99] transition-transform';
+  const icon = (dark: boolean) => `w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${dark ? 'bg-nokael-primary text-white' : 'bg-nokael-accent-light text-nokael-accent'}`;
   return (
-    <div className="space-y-2.5">
-      {phone ? (
-        <a href={tel(phone)} className="pill-primary">
-          <Phone className="w-5 h-5" /> Call {v.driverFirst || 'driver'}
-        </a>
-      ) : (
-        <a href={tel(orgDispatchNumber())} className="pill-primary">
-          <Headphones className="w-5 h-5" /> Call dispatch
-        </a>
-      )}
-      {phone ? (
-        <div className="grid grid-cols-3 gap-2">
-          <a href={wa(phone, `Hi, this is about ${orgBrand()} job ${v.job.job_ref}.`)} target="_blank" rel="noopener noreferrer" className="pill-outline" aria-label={`WhatsApp ${v.driverFirst || 'driver'}`}>
-            <MessageSquare className="w-4 h-4" /> WhatsApp
+    <div className="fixed inset-0 z-[1200] flex items-end sm:items-center justify-center bg-black/45 animate-[fadeIn_.2s_ease-out]" onClick={onClose}>
+      <div
+        role="dialog" aria-modal="true" aria-labelledby="contact-title"
+        className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-nokael-bg p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-[sheetUp_.28s_ease-out]"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <p id="contact-title" className="text-lg font-bold text-nokael-primary">Get in touch</p>
+          <button onClick={onClose} aria-label="Close" className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-nokael-text-muted hover:bg-slate-100">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {phone && (
+          <div className="space-y-2">
+            <p className="info-label">Your driver · {v.driver?.full_name || name}</p>
+            <a href={tel(phone)} className={row}>
+              <span className={icon(true)}><Phone className="w-5 h-5" /></span>
+              <span><b className="block text-[15px] text-nokael-primary">Call {name}</b><span className="text-[12px] text-nokael-text-muted">Phone call to the driver</span></span>
+            </a>
+            <a href={wa(phone, `Hi, this is about ${orgBrand()} job ${v.job.job_ref}.`)} target="_blank" rel="noopener noreferrer" className={row}>
+              <span className={icon(false)}><MessageSquare className="w-5 h-5" /></span>
+              <span><b className="block text-[15px] text-nokael-primary">WhatsApp {name}</b><span className="text-[12px] text-nokael-text-muted">Message the driver</span></span>
+            </a>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <p className="info-label">{orgBrand()} dispatch · 24/7</p>
+          <a href={tel(orgDispatchNumber())} className={row}>
+            <span className={icon(!phone)}><Headphones className="w-5 h-5" /></span>
+            <span><b className="block text-[15px] text-nokael-primary">Call dispatch</b><span className="text-[12px] text-nokael-text-muted">Questions, changes or a problem</span></span>
           </a>
-          <a href={tel(orgDispatchNumber())} className="pill-outline" aria-label="Call dispatch, 24/7">
-            <Headphones className="w-4 h-4" /> Support
-          </a>
-          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline" aria-label="Message dispatch on WhatsApp">
-            <MessageSquare className="w-4 h-4" /> Dispatch
+          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className={row}>
+            <span className={icon(false)}><MessageSquare className="w-5 h-5" /></span>
+            <span><b className="block text-[15px] text-nokael-primary">WhatsApp dispatch</b><span className="text-[12px] text-nokael-text-muted">Message the {orgBrand()} team</span></span>
           </a>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** One black button for the call most people want, and one that opens every option. */
+export function CallButtons({ v }: { v: TrackView }) {
+  const [open, setOpen] = useState(false);
+  const phone = v.isActive && v.live ? v.driver?.phone : null;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {phone ? (
+        <a href={tel(phone)} className="pill-primary !h-12 !text-[14px]">
+          <Phone className="w-4.5 h-4.5" /> Call {v.driverFirst || 'driver'}
+        </a>
       ) : (
-        <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline w-full">
-          <MessageSquare className="w-4 h-4" /> Message dispatch on WhatsApp
+        <a href={tel(orgDispatchNumber())} className="pill-primary !h-12 !text-[14px]">
+          <Headphones className="w-4.5 h-4.5" /> Call dispatch
         </a>
       )}
+      <button type="button" onClick={() => setOpen(true)} className="pill-outline !h-12 !text-[14px]">
+        <MessageSquare className="w-4.5 h-4.5" /> Other options
+      </button>
+      {open && <ContactSheet v={v} onClose={() => setOpen(false)} />}
     </div>
   );
 }

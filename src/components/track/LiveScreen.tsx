@@ -4,13 +4,13 @@
 // map is never remounted and the route is never looked up again for the swap.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { CheckCircle2, KeyRound, MapPin, Package } from 'lucide-react';
+import { CheckCircle2, KeyRound, MapPin, Package, Phone } from 'lucide-react';
 import { useLiveRoute, type LatLng, type LiveRoute } from '@/src/lib/route';
 import { orgTimeZone } from '@/src/lib/org';
 import { windowFit } from '@/src/lib/utils';
 import CustodyTimeline from '../CustodyTimeline';
 import {
-  CallButtons, Card, CodeUsedNote, Collapsible, DriverRow, NotifyButton, OwnCodeRow, PolicyLine,
+  CallButtons, Card, CodeUsedNote, Collapsible, ContactSheet, DriverRow, NotifyButton, OwnCodeRow, PolicyLine,
   ReadyButton, SharePin, TripTimeline, type ScreenProps,
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
@@ -146,6 +146,28 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
   const compact = !!fit && atPoint && (vertical ? sheetH < fit.full - 1 : mode === 'landscape' && areaH < fit.full);
   compactRef.current = compact;
 
+  // En route the map leads: the sheet can be pulled down to just its header
+  // (title and distance / minutes / arrival) or up for the details, and snaps
+  // to the nearest of the three on release.
+  const headRef = useRef<HTMLDivElement>(null);
+  const [headH, setHeadH] = useState(0);
+  useLayoutEffect(() => {
+    const el = headRef.current;
+    if (atPoint || !el) return;
+    const on = () => setHeadH(el.offsetHeight);
+    on();
+    const ro = new ResizeObserver(on);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [atPoint]);
+  const [enH, setEnH] = useState<number | null>(null);
+  const enDrag = useRef<{ y: number; h: number } | null>(null);
+  const enStops = [headH + 6, Math.round(areaH * 0.42), Math.round(areaH * 0.82)];
+  const enClamp = (h: number) => Math.round(Math.min(enStops[2], Math.max(enStops[0], h)));
+  const enSheetH = enClamp(enH ?? enStops[1]);
+  const snap = (h: number) => enStops.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a));
+  const [contactOpen, setContactOpen] = useState(false);
+
   // A change of layout (rotation, resize) jumps; only the screen swap slides.
   const lastMode = useRef(mode);
   const modeChanged = lastMode.current !== mode;
@@ -159,7 +181,9 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
     const pct = (b: Box): Box => ({ ...b, top: px(areaH * parseFloat(b.top) / 100), height: px(areaH * parseFloat(b.height) / 100) });
     box = atPoint && fit
       ? { sheet: { top: '0px', left: '0%', width: '100%', height: px(sheetH) }, map: { top: px(sheetH - 24), left: '0%', width: '100%', height: px(areaH - sheetH + 24) } }
-      : { sheet: pct(box.sheet), map: pct(box.map) };
+      : headH
+        ? { sheet: { top: px(areaH - enSheetH), left: '0%', width: '100%', height: px(enSheetH) }, map: { top: '0px', left: '0%', width: '100%', height: px(areaH - enSheetH + 24) } }
+        : { sheet: pct(box.sheet), map: pct(box.map) };
   } else if (mode === 'wide' && atPoint && fit) {
     box = { ...box, sheet: { ...box.sheet, height: px(Math.min(fit.full, areaH - 32)) } };
   }
@@ -176,7 +200,19 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
       {showMap && (
         <motion.div className="absolute z-0" initial={false} animate={box.map} transition={transition}>
           <Suspense fallback={<div className="w-full h-full bg-slate-100 animate-pulse" />}>
-            <DriverMap job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0} />
+            <DriverMap
+              job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0}
+              controls={!atPoint && (
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(true)}
+                  aria-label="Call or message the driver or dispatch"
+                  className="w-11 h-11 rounded-full bg-nokael-primary text-white shadow-md flex items-center justify-center active:scale-95"
+                >
+                  <Phone className="w-5 h-5" />
+                </button>
+              )}
+            />
           </Suspense>
         </motion.div>
       )}
@@ -206,8 +242,35 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
             )}
           </div>
         ) : (
-          <div ref={sheetRef} className="track-sheet-scroll h-full overflow-y-auto overscroll-contain px-4 pt-2 space-y-4">
-            {handle && <div className="mx-auto w-10 h-1 rounded-full bg-slate-300" aria-hidden />}
+          <div className="h-full flex flex-col">
+            <div
+              ref={headRef}
+              className={`shrink-0 px-4 pt-2 pb-3 space-y-3 ${handle ? 'touch-none cursor-grab select-none' : ''}`}
+              {...(handle ? {
+                onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+                  if ((e.target as HTMLElement).closest('a,button')) return;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  enDrag.current = { y: e.clientY, h: enSheetH };
+                  setDragging(true);
+                },
+                onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => { if (enDrag.current) setEnH(enClamp(enDrag.current.h - (e.clientY - enDrag.current.y))); },
+                onPointerUp: () => { if (enDrag.current) setEnH(snap(enSheetH)); enDrag.current = null; setDragging(false); },
+                onPointerCancel: () => { enDrag.current = null; setDragging(false); },
+              } : {})}
+            >
+              {handle && (
+                <button
+                  type="button"
+                  aria-label={enSheetH > enStops[0] + 4 ? 'Show more map' : 'Show trip details'}
+                  onClick={() => setEnH(enSheetH > enStops[0] + 4 ? enStops[0] : enStops[1])}
+                  className="block mx-auto -my-1 py-1.5 px-6"
+                >
+                  <span className="block w-12 h-1.5 rounded-full bg-slate-400" />
+                </button>
+              )}
+              <EnrouteHead v={v} p={p} route={route} />
+            </div>
+            <div ref={sheetRef} className="track-sheet-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 space-y-4">
             <EnrouteSheet v={v} d={d} token={token} p={p} route={route} />
             <Collapsible title="Trip details" icon={<MapPin className="w-4 h-4 text-nokael-accent" />}>
               <TripTimeline v={v} />
@@ -215,9 +278,11 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
               <CustodyTimeline job={job} compact />
             </Collapsible>
             <TopBar v={v} d={d} hideLive />
+            </div>
           </div>
         )}
       </motion.div>
+      {contactOpen && <ContactSheet v={v} onClose={() => setContactOpen(false)} />}
     </div>
   );
 }
@@ -240,15 +305,24 @@ function Title({ title, sub, live }: { title: string; sub: string; live?: boolea
   );
 }
 
-function EnrouteSheet({ v, d, token, p, route }: SheetProps) {
+/** Always visible, even with the sheet pulled down: what is happening and how far away. */
+function EnrouteHead({ v, p, route }: { v: TrackView2; p: PhaseInfo; route: LiveRoute }) {
   const { job } = v;
-  const recipientEarly = !v.multi && v.party === 'recipient';
   return (
     <>
       <Title title={v.title} sub={v.sub} live={v.isActive && v.live} />
       {v.waitingNow
         ? <WaitTimer wait={v.waitingNow} readyHint={v.waitingNow.leg === 'pickup' && v.party === 'sender' && !job.sender_ready_at} />
         : <StatStrip v={v} p={p} route={route} />}
+    </>
+  );
+}
+
+function EnrouteSheet({ v, d, token, p }: SheetProps) {
+  const { job } = v;
+  const recipientEarly = !v.multi && v.party === 'recipient';
+  return (
+    <>
       <StepTracker v={v} p={p} />
       <Card className="space-y-4">
         <DriverRow v={v} />

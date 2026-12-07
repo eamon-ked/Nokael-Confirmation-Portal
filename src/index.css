@@ -117,3 +117,44 @@
 .place-pinned { color: #047857; font-weight: 600; }
 .place-locate { border: 0; background: none; padding: 0; color: var(--color-nokael-accent); font-weight: 600; text-decoration: underline; cursor: pointer; }
 .place-note { margin: 0; font-size: 12px; color: #b45309; }
+
+/* --- Client tracking page (/:token/track): one screen per stage --- */
+.track-viewport { height: 100vh; }
+@supports (height: 100dvh) { .track-viewport { height: 100dvh; } }
+/* Live screens: only the sheet scrolls (no pull-to-refresh, rubber-banding or page drag). */
+html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavior: none; }
+.track-sheet-scroll { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.track-viewport a, .track-viewport button,
+.pill-primary, .pill-outline { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.select-text { user-select: text; -webkit-user-select: text; }
+
+.pill-primary {
+  @apply flex items-center justify-center gap-2 w-full h-[52px] rounded-full bg-nokael-primary text-white text-[15px] font-semibold no-underline shadow-lg shadow-nokael-primary/15 transition-transform active:scale-[0.98] disabled:bg-slate-300;
+}
+.pill-outline {
+  @apply flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-full border border-nokael-border bg-white text-nokael-primary text-[13px] font-semibold no-underline transition-transform active:scale-[0.98] whitespace-nowrap;
+}
+
+.stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stat-strip > div + div { border-left: 1px solid var(--color-nokael-border); padding-left: 12px; }
+.stat-strip p { font-size: 20px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; color: var(--color-nokael-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-strip p.text-slate-300 { color: #cbd5e1; }
+.stat-strip small { font-size: 12px; font-weight: 600; color: var(--color-nokael-text-muted); }
+.stat-strip span { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--color-nokael-text-muted); }
+
+.track-code { font-size: 44px; letter-spacing: 0.22em; padding-left: 0.22em; }
+
+/* Driver on the map: a dot with a white ring and a soft halo. */
+.track-driver-dot { position: relative; display: block; width: 44px; height: 44px; }
+.track-driver-dot::before { content: ''; position: absolute; inset: 6px; border-radius: 9999px; background: rgba(3, 105, 161, .18); animation: trackHalo 2s ease-out infinite; }
+.track-driver-dot > span { position: absolute; left: 13px; top: 13px; width: 18px; height: 18px; border-radius: 9999px; background: var(--color-nokael-accent); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(15, 23, 42, .35); }
+@keyframes trackHalo { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+
+/* Small phones (Galaxy Fold cover, small Android) */
+@media (max-width: 359px) {
+  .stat-strip p { font-size: 18px; }
+  .track-code { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .track-driver-dot::before { animation: none; }
+}

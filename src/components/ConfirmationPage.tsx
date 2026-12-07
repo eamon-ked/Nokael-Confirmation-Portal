@@ -55,7 +55,8 @@ import {
 } from '@/src/lib/offline';
 import { syncPendingConfirmations, startAutoSync, stopAutoSync } from '@/src/lib/sync';
 import { cacheCurrentPage } from '@/src/lib/serviceWorker';
-import DriverMap from './DriverMap';
+// Leaflet loads only when a map is shown.
+const DriverMap = lazy(() => import('./DriverMap'));
 import CustodyTimeline from './CustodyTimeline';
 
 // Lazy load Framer Motion
@@ -432,7 +433,7 @@ function RecipientView({ job, step, config, online, handleReadyUpdate, handleRev
                </div>
             </div>
           )}
-          <DriverMap job={job} />
+          <Suspense fallback={<div className="h-[300px] rounded-2xl bg-slate-100 animate-pulse" />}><DriverMap job={job} /></Suspense>
           {isDriverClose && (
             <div className="absolute inset-0 bg-nokael-primary/80 backdrop-blur-md z-20 flex flex-col items-center justify-center text-center p-6 sm:p-12 overflow-y-auto animate-in fade-in duration-1000">
                <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center shadow-2xl mb-4 shrink-0 animate-in zoom-in spin-in-45 duration-1000">
@@ -725,7 +726,7 @@ function DriverOnlyNotice({ job, step, config }: { job: Job; step: Step; config:
 
       {showLiveMap && (
         <div className="space-y-4 animate-in fade-in duration-700">
-          <DriverMap job={job} />
+          <Suspense fallback={<div className="h-[300px] rounded-2xl bg-slate-100 animate-pulse" />}><DriverMap job={job} /></Suspense>
         </div>
       )}
 
@@ -896,7 +897,7 @@ function StepCompletedView({ job, step, config }: { job: Job; step: Step; config
                 Live GPS Uplink
               </div>
             </div>
-            <DriverMap job={job} />
+            <Suspense fallback={<div className="h-[300px] rounded-2xl bg-slate-100 animate-pulse" />}><DriverMap job={job} /></Suspense>
           </div>
         )}
 

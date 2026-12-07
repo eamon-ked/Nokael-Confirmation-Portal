@@ -1,0 +1,331 @@
+// Building blocks shared by the Booked, Live and Delivered screens. The
+// wording and the rules for when each shows are TrackPage.tsx's, unchanged.
+import { useState, type ReactNode } from 'react';
+import {
+  Bell, BellRing, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Headphones, Hourglass, Key, Loader2,
+  MessageSquare, PackageCheck, Phone, Quote,
+} from 'lucide-react';
+import { formatUAETime, formatWindow } from '@/src/lib/utils';
+import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
+import { waitForLeg, waitForStop, waitedText } from '@/src/lib/waiting';
+import ShareLocation from '../ShareLocation';
+import type { TrackData } from './useTrackJob';
+import type { TrackView } from './model';
+import { ActionButton, tel, wa } from './helpers';
+
+export interface ScreenProps {
+  v: TrackView;
+  d: TrackData;
+  token: string;
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={`rounded-2xl border border-nokael-border bg-white p-4 ${className}`}>{children}</section>;
+}
+
+/** Initial, name, vehicle · plate. */
+export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
+  if (!v.job.driver_id) {
+    return <p className="text-sm text-nokael-text-muted">A driver hasn't been assigned yet. Dispatch can help with any questions.</p>;
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-12 h-12 rounded-full bg-nokael-primary text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden>
+        {(v.driver?.full_name || 'N').trim().charAt(0).toUpperCase()}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-nokael-primary truncate">{v.driver?.full_name || `Your ${orgBrand()} driver`}</p>
+        <p className="text-[13px] text-nokael-text-muted truncate">
+          {[v.vehicle, v.driver?.vehicle_plate].filter(Boolean).join(' · ') || `Verified ${orgBrand()} courier`}
+        </p>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+/**
+ * One big black Call button, then WhatsApp and Support. The driver's phone only
+ * once tracking is open (as today); otherwise the big button calls dispatch.
+ */
+export function CallButtons({ v }: { v: TrackView }) {
+  const phone = v.isActive && v.live ? v.driver?.phone : null;
+  return (
+    <div className="space-y-2.5">
+      {phone ? (
+        <a href={tel(phone)} className="pill-primary">
+          <Phone className="w-5 h-5" /> Call {v.driverFirst || 'driver'}
+        </a>
+      ) : (
+        <a href={tel(orgDispatchNumber())} className="pill-primary">
+          <Headphones className="w-5 h-5" /> Call dispatch
+        </a>
+      )}
+      {phone ? (
+        <div className="grid grid-cols-3 gap-2">
+          <a href={wa(phone, `Hi, this is about ${orgBrand()} job ${v.job.job_ref}.`)} target="_blank" rel="noopener noreferrer" className="pill-outline" aria-label={`WhatsApp ${v.driverFirst || 'driver'}`}>
+            <MessageSquare className="w-4 h-4" /> WhatsApp
+          </a>
+          <a href={tel(orgDispatchNumber())} className="pill-outline" aria-label="Call dispatch, 24/7">
+            <Headphones className="w-4 h-4" /> Support
+          </a>
+          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline" aria-label="Message dispatch on WhatsApp">
+            <MessageSquare className="w-4 h-4" /> Dispatch
+          </a>
+        </div>
+      ) : (
+        <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline w-full">
+          <MessageSquare className="w-4 h-4" /> Message dispatch on WhatsApp
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Call / message dispatch, at the bottom of the Booked, Delivered and closed screens. */
+export function DispatchRow({ v, primary = true }: { v: TrackView; primary?: boolean }) {
+  return (
+    <section className="grid grid-cols-2 gap-2.5">
+      <ActionButton primary={primary} href={tel(orgDispatchNumber())} icon={Headphones} label="Call dispatch" sub="24/7" />
+      <ActionButton href={wa(orgDispatchNumber(), v.dispatchMsg)} icon={MessageSquare} label="Message dispatch" sub="WhatsApp" />
+    </section>
+  );
+}
+
+/** Help text under the viewer's own code (TrackPage, unchanged). */
+export function codeHelp(v: TrackView): string {
+  const { multi, myNextStop, party } = v;
+  return `${multi && myNextStop
+    ? myNextStop.kind === 'pickup'
+      ? 'Give this code to the driver only when you hand over the item.'
+      : 'Give this code to the driver only once you have the item in hand.'
+    : party === 'sender'
+    ? 'Give this code to the driver only when you hand over the package.'
+    : 'Give this code to the driver only once you have the package in hand.'} ${orgBrand()} will never ask for it by phone.`;
+}
+
+export const codeLabel = (v: TrackView) =>
+  v.multi && v.myNextStop ? `Your code for stop ${v.myNextStop.seq}` : v.party === 'sender' ? 'Your pickup code' : 'Your delivery code';
+
+function CodeButtons({ code, d, shown, setShown, big }: { code: string; d: TrackData; shown: boolean; setShown: (f: (v: boolean) => boolean) => void; big?: boolean }) {
+  const size = big ? 'h-14 w-14' : 'h-11 w-11';
+  return (
+    <>
+      <button onClick={() => setShown(s => !s)} className={`${size} rounded-xl border border-nokael-border bg-white flex items-center justify-center text-nokael-primary shrink-0`} aria-label={shown ? 'Hide code' : 'Show code'}>
+        {shown ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+      </button>
+      <button onClick={() => d.copy(code, 'otp')} className={`${size} rounded-xl border border-nokael-border bg-white flex items-center justify-center text-nokael-primary shrink-0`} aria-label="Copy code">
+        {d.copied === 'otp' ? <CheckCircle2 className="w-5 h-5 text-nokael-success" /> : <Copy className="w-5 h-5" />}
+      </button>
+    </>
+  );
+}
+
+/** The code, big, for the point the driver is at (shown from the start; eye + copy kept). */
+export function CodeCard({ v, d }: { v: TrackView; d: TrackData }) {
+  const [shown, setShown] = useState(true);
+  if (!v.otp) return null;
+  return (
+    <div className="rounded-3xl bg-nokael-accent-light p-4 space-y-3">
+      <p className="flex items-center gap-2 text-[13px] font-semibold text-nokael-accent uppercase tracking-[0.06em]">
+        <Key className="w-4 h-4" />
+        {v.multi && v.myNextStop ? `Code for stop ${v.myNextStop.seq}` : v.party === 'sender' ? 'Pickup code' : 'Delivery code'}
+      </p>
+      <div className="flex items-center gap-2">
+        <div className="track-code flex-1 min-w-0 h-[72px] rounded-2xl bg-white flex items-center justify-center font-mono font-bold text-nokael-primary whitespace-nowrap select-text">
+          {shown ? v.otp : '••••'}
+        </div>
+        <div className="flex flex-col gap-2"><CodeButtons code={v.otp} d={d} shown={shown} setShown={setShown} /></div>
+      </div>
+      <p className="text-[13px] text-nokael-primary/80">{codeHelp(v)}</p>
+    </div>
+  );
+}
+
+/** The viewer's code, small, before the driver is near (sender, stop parties). */
+export function OwnCodeRow({ v, d, amber, bare }: { v: TrackView; d: TrackData; amber?: boolean; bare?: boolean }) {
+  const [shown, setShown] = useState(true);
+  if (!v.otp) return null;
+  const Wrap = bare ? 'div' : Card;
+  return (
+    <Wrap className="space-y-2.5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-nokael-primary"><Key className="w-4 h-4 text-nokael-accent" /> {codeLabel(v)}</p>
+          <p className="font-mono text-2xl font-bold tracking-[0.3em] text-nokael-primary mt-1 select-text">{shown ? v.otp : '••••'}</p>
+        </div>
+        <CodeButtons code={v.otp} d={d} shown={shown} setShown={setShown} />
+      </div>
+      <p className="text-[12px] text-nokael-text-muted">{codeHelp(v)}</p>
+      {amber && (
+        <p className="text-[12px] rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">
+          This code is for <b>receiving</b> the package at delivery. Handing the package over at pickup? You need
+          the sender's pickup code instead. Ask {orgBrand()} dispatch for the sender's link.
+        </p>
+      )}
+    </Wrap>
+  );
+}
+
+/** "Your handover code was used 2:41 pm." */
+export function CodeUsedNote({ v }: { v: TrackView }) {
+  if (!v.otp || !v.otpUsedAt || !v.isActive) return null;
+  return (
+    <p className="text-[12px] text-nokael-text-muted flex items-center gap-1.5">
+      <CheckCircle2 className="w-3.5 h-3.5 text-nokael-success" /> Your handover code was used {formatUAETime(v.otpUsedAt)}.
+    </p>
+  );
+}
+
+/** Waiting terms up front, before the clock can start. The numbers come from the company's setting. */
+export function PolicyLine({ v }: { v: TrackView }) {
+  if (!v.isActive || v.waitingNow || !v.policy || (v.party === 'sender' && !v.multi && v.job.driver_pickup_at)) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-2xl border border-nokael-border bg-white px-4 py-2.5 text-[13px] text-nokael-primary">
+      <Hourglass className="w-4 h-4 mt-0.5 shrink-0 text-nokael-accent" />
+      <span>{v.policy.charAt(0).toUpperCase() + v.policy.slice(1)}, counted from when the driver arrives. Please be ready for the handover.</span>
+    </p>
+  );
+}
+
+/** Push updates for this delivery (hidden where the browser can't do push). */
+export function NotifyButton({ v, d }: { v: TrackView; d: TrackData }) {
+  if (!v.isActive) return null;
+  if (d.push.state === 'off') {
+    return (
+      <button onClick={d.push.turnOn} disabled={d.push.busy} className="pill-outline w-full disabled:opacity-60">
+        {d.push.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
+        Notify me about this delivery
+      </button>
+    );
+  }
+  if (d.push.state === 'on') {
+    return (
+      <p className="flex items-center justify-center gap-2 text-[13px] text-nokael-text-muted">
+        <BellRing className="w-4 h-4 text-nokael-success" /> You'll get a notification at each step.
+      </p>
+    );
+  }
+  return null;
+}
+
+/** Sender, before collection: tell the driver the package is ready. */
+export function ReadyButton({ v, d }: { v: TrackView; d: TrackData }) {
+  if (v.multi || v.party !== 'sender' || !v.isActive || v.stage >= 2) return null;
+  if (v.job.sender_ready_at) {
+    return (
+      <p className="text-[13px] text-nokael-text-muted flex items-center gap-1.5">
+        <PackageCheck className="w-4 h-4 text-nokael-success" /> You said the package is ready {formatUAETime(v.job.sender_ready_at)}.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <button onClick={d.ready.mark} disabled={d.ready.busy || d.staffView} className="pill-primary w-full disabled:opacity-60">
+        {d.ready.busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <PackageCheck className="w-5 h-5" />} My package is ready
+      </button>
+      <p className="text-[12px] text-nokael-text-muted text-center">Tap when the package is ready for collection. We let your driver know.</p>
+      {d.ready.error && <p className="text-[12px] text-red-600 text-center">{d.ready.error}</p>}
+    </div>
+  );
+}
+
+/** Exact location from the person at the stop, until the driver gets there. */
+export function SharePin({ v, d, token }: ScreenProps) {
+  if (!v.shareLeg) return null;
+  return <ShareLocation token={token} place={v.shareLeg.place} hasPin={v.shareLeg.hasPin} disabled={d.staffView} onShared={d.refetch} />;
+}
+
+/** A grey quoted note: what is being carried. */
+export function QuotedNote({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-2xl bg-slate-100 px-4 py-3 text-[13px] text-nokael-text-main">
+      <Quote className="w-4 h-4 mt-0.5 shrink-0 text-nokael-text-muted" /> <span>{text}</span>
+    </p>
+  );
+}
+
+export function Collapsible({ title, icon, children, defaultOpen = false }: { title: string; icon?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="rounded-2xl border border-nokael-border bg-white">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="w-full flex items-center gap-2 px-4 min-h-[52px] text-left">
+        {icon}
+        <span className="font-semibold text-nokael-primary flex-1">{title}</span>
+        <ChevronDown className={`w-5 h-5 text-nokael-text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="px-4 pb-4 space-y-4">{children}</div>}
+    </section>
+  );
+}
+
+/**
+ * The trip as a vertical line: From/To (or every stop), with names, windows,
+ * any waiting, and the item line and waiting terms underneath.
+ */
+export function TripTimeline({ v }: { v: TrackView }) {
+  const { job, multi, stops, curStop, party, isActive, closed } = v;
+  const windowFor = (label: string) => v.windows.find(w => w.label === label)?.value;
+  type Point = { key: string; kind: string; mine?: boolean; place: string; meta: (string | null | undefined)[]; dot: 'done' | 'now' | 'next'; num?: number };
+  const points: Point[] = multi
+    ? stops.map(s => {
+        const w = waitForStop(job, s.id);
+        return {
+          key: s.id,
+          kind: s.kind === 'pickup' ? 'Pickup' : 'Drop-off',
+          mine: s.mine,
+          num: s.seq,
+          place: `${s.address}${s.emirate ? `, ${s.emirate}` : ''}`,
+          dot: s.handed_at ? 'done' : s.id === curStop?.id && isActive ? 'now' : 'next',
+          meta: [
+            s.mine || party === 'booker' ? s.contact_name || s.company : s.company, s.item_note,
+            s.handed_at ? `${s.kind === 'pickup' ? 'Collected' : 'Delivered'} ${formatUAETime(s.handed_at)}`
+              : s.skipped_at ? 'Not visited (job ended early)'
+              : s.arrived_at ? `Driver arrived ${formatUAETime(s.arrived_at)}` : null,
+            formatWindow(s.window_start, s.window_end) && !s.handed_at && !s.skipped_at ? `Window ${formatWindow(s.window_start, s.window_end)}` : null,
+            w ? waitedText(w) : null,
+          ],
+        };
+      })
+    : [
+        {
+          key: 'from', kind: 'From', place: `${job.pickup_location}, ${job.pickup_emirate}`,
+          dot: v.collected ? 'done' : isActive ? 'now' : 'next',
+          meta: [job.sender_name, !closed ? windowFor('Pickup window') && `Window ${windowFor('Pickup window')}` : null,
+            (() => { const w = waitForLeg(job, 'pickup'); return w ? waitedText(w) : null; })()],
+        },
+        {
+          key: 'to', kind: 'To', place: `${job.delivery_location}, ${job.delivery_emirate}`,
+          dot: job.status === 'completed' ? 'done' : v.collected && isActive ? 'now' : 'next',
+          meta: [job.recipient_name, !closed ? windowFor('Delivery window') && `Window ${windowFor('Delivery window')}` : null,
+            (() => { const w = waitForLeg(job, 'dropoff'); return w ? waitedText(w) : null; })()],
+        },
+      ];
+  return (
+    <div className="space-y-3">
+      <p className="info-label">{multi ? `${stops.length} stops${job.job_kind === 'round_trip' ? ' · round trip' : ''}` : 'Route'}</p>
+      <ol className="relative" aria-label={multi ? 'Stops' : 'Route'}>
+        {points.map((p, i) => (
+          <li key={p.key} className="relative flex gap-3 pb-4 last:pb-0">
+            {i < points.length - 1 && <span className="absolute left-[11px] top-6 bottom-0 w-0.5 bg-slate-200" aria-hidden />}
+            <span className={`relative z-[1] w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-bold ${
+              p.dot === 'done' ? 'bg-nokael-success text-white' : p.dot === 'now' ? 'bg-nokael-accent text-white' : 'bg-slate-100 text-nokael-text-muted border border-slate-200'}`}>
+              {p.dot === 'done' ? <CheckCircle2 className="w-3.5 h-3.5" /> : p.num ?? (i === 0 ? 'A' : 'B')}
+            </span>
+            <div className="min-w-0">
+              <p className="info-label !mb-0.5">{p.kind}{p.mine && <span className="ml-1.5 text-nokael-accent">· your stop</span>}</p>
+              <p className="info-value">{p.place}</p>
+              <p className="text-[12px] text-nokael-text-muted">{p.meta.filter(Boolean).join(' · ')}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="text-[12px] text-nokael-text-muted pt-2 border-t border-nokael-border">
+        {job.item_type} · {job.urgency} · Booked {formatUAETime(job.created_at)}
+        {v.policy && <><br />Includes {v.policy}, counted from when the driver arrives.</>}
+      </p>
+    </div>
+  );
+}

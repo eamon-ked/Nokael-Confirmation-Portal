@@ -215,11 +215,11 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
   // On the code screen the panel covers the top of the map: keep the map's
   // buttons and the fitted view below it.
   const insetTop = atPoint && vertical && fit && showMap ? sheetH + 8 : 0;
-  // Directions only for the person who meets the driver at this point (the
-  // sender isn't sent to the drop-off).
+  // The driver's route (driver's GPS → this point) in the phone's maps app, only
+  // for the person who meets the driver at this point.
   const stopSeq = p.stopId ? v.stops.find(s => s.id === p.stopId)?.seq : null;
   const directions = p.hasCode && p.target
-    ? { label: `Directions to ${stopSeq ? `stop ${stopSeq}` : p.leg === 'pickup' ? 'pickup' : 'drop-off'}`, to: p.target }
+    ? { label: `Driver's route to ${stopSeq ? `stop ${stopSeq}` : p.leg === 'pickup' ? 'pickup' : 'drop-off'}`, to: p.target }
     : null;
 
   return (

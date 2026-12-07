@@ -28,12 +28,12 @@ const driverIcon = L.divIcon({
   iconAnchor: [22, 22],
 });
 
-/** Directions from wherever the client is now to `to`, by car, in their phone's maps app. */
-function directionsUrl(to: LatLng): string {
+/** Driving directions from the driver's position to the client's point, in the phone's maps app. */
+function directionsUrl(from: LatLng, to: LatLng): string {
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
   return apple
-    ? `https://maps.apple.com/?daddr=${to[0]},${to[1]}&dirflg=d`
-    : `https://www.google.com/maps/dir/?api=1&destination=${to[0]},${to[1]}&travelmode=driving`;
+    ? `https://maps.apple.com/?saddr=${from[0]},${from[1]}&daddr=${to[0]},${to[1]}&dirflg=d`
+    : `https://www.google.com/maps/dir/?api=1&origin=${from[0]},${from[1]}&destination=${to[0]},${to[1]}&travelmode=driving`;
 }
 
 /** Compass bearing from a to b, in degrees. */
@@ -225,8 +225,9 @@ interface DriverMapProps {
   /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
   padLeft?: number;
   /**
-   * A "Directions to …" button: turn-by-turn from the client's own location to
-   * their handover point (Apple Maps on iPhone/iPad, Google Maps elsewhere).
+   * A "Driver's route to …" button: driving directions from the driver's GPS
+   * position (as at the tap) to the client's handover point, in Apple Maps on
+   * iPhone/iPad and Google Maps elsewhere.
    */
   directions?: { label: string; to: LatLng } | null;
   /** Pixels at the top covered by a floating panel (the code screen): buttons and fit go below it. */
@@ -317,9 +318,9 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
           {route.stop?.seq ? `At stop ${route.stop.seq}` : route.stop?.kind === 'delivery' ? 'Arriving' : 'At pickup'} in {route.minutes} min
         </span>
       )}
-      {directions ? (
+      {directions && driver ? (
         <a
-          href={directionsUrl(directions.to)}
+          href={directionsUrl(driver, directions.to)}
           target="_blank"
           rel="noopener noreferrer"
           style={{ top: insetTop + 12 }}

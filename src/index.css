@@ -170,3 +170,15 @@ html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavio
   .track-glass { background: rgba(255, 255, 255, 0.92); }
 }
 .track-glass .stat-strip > div + div { border-left-color: rgba(15, 23, 42, 0.12); }
+
+/* Direction arrow on the driver dot (turned by DriverMap, hidden until known). */
+.track-driver-dir {
+  position: absolute; left: 0; top: 0; width: 44px; height: 44px; opacity: 0;
+  transition: transform .6s ease, opacity .3s; pointer-events: none;
+}
+.track-driver-dir::before {
+  content: ''; position: absolute; left: 50%; top: 1px; transform: translateX(-50%);
+  border-left: 7px solid transparent; border-right: 7px solid transparent;
+  border-bottom: 11px solid var(--color-nokael-accent);
+  filter: drop-shadow(0 1px 1px rgba(255,255,255,.9));
+}

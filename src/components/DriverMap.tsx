@@ -19,12 +19,57 @@ const pin = (color: string, dim: boolean) => L.divIcon({
   iconAnchor: [15, 37],
 });
 
+// The driver: a dot with a pulse, and an arrow showing which way they are going
+// (hidden until the direction is known). The arrow is turned in place, never redrawn.
 const driverIcon = L.divIcon({
-  html: '<span class="track-driver-dot"><span></span></span>',
+  html: '<span class="track-driver-dot"><i class="track-driver-dir"></i><span></span></span>',
   className: '',
   iconSize: [44, 44],
   iconAnchor: [22, 22],
 });
+
+/** Compass bearing from a to b, in degrees. */
+function bearing(a: LatLng, b: LatLng): number {
+  const r = Math.PI / 180;
+  const y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r);
+  const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+
+/**
+ * The driver's marker glides to each new fix (about a second) instead of
+ * jumping, like a navigation app, and points the way they moved.
+ */
+function DriverMarker({ to }: { to: LatLng }) {
+  const ref = useRef<L.Marker | null>(null);
+  const shown = useRef<LatLng>(to);
+  const heading = useRef<number | null>(null);
+  useEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    const from = shown.current;
+    if (metersBetween(from, to) > 8) heading.current = bearing(from, to);
+    const dir = m.getElement()?.querySelector<HTMLElement>('.track-driver-dir');
+    if (dir && heading.current != null) { dir.style.opacity = '1'; dir.style.transform = `rotate(${heading.current}deg)`; }
+    // Long jumps (a fix after a gap) and reduced motion move at once.
+    if (metersBetween(from, to) > 2000 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown.current = to; m.setLatLng(to); return;
+    }
+    const start = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / 1000);
+      const e = 1 - (1 - k) ** 3;
+      const p: LatLng = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e];
+      shown.current = p;
+      m.setLatLng(p);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to[0], to[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Marker ref={ref} position={shown.current} icon={driverIcon} zIndexOffset={1000} />;
+}
 
 /** Multi-stop jobs: a numbered pin per stop (grey once handed over). */
 const stopIcon = (n: number, kind: 'pickup' | 'drop', done: boolean, dim: boolean) => L.divIcon({
@@ -53,36 +98,61 @@ function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
 }
 
 /**
- * Keeps the view on the driver, the target and the route. Leaflet doesn't
- * notice its box changing size (the map slides and shrinks between screens),
- * so a ResizeObserver tells it, then the view is re-fitted.
+ * Follow mode, like a navigation app: while following, every new fix keeps
+ * the driver and their destination in view (zooming in as they get close).
+ * Panning or zooming by hand stops following, so the client can look around;
+ * the re-centre button turns it back on. Leaflet doesn't notice its box
+ * changing size (the map slides between screens), so a ResizeObserver tells it.
  */
-function FitView({ points, fitKey, recenter, padLeft }: { points: LatLng[]; fitKey: string; recenter: number; padLeft: number }) {
+function FollowView({ points, followKey, recenter, padLeft, following, setFollowing }: {
+  points: LatLng[]; followKey: string; recenter: number; padLeft: number;
+  following: boolean; setFollowing: (f: boolean) => void;
+}) {
   const map = useMap();
   const pointsRef = useRef(points);
   pointsRef.current = points;
   const padRef = useRef(padLeft);
   padRef.current = padLeft;
-  const fit = useRef(() => {});
-  fit.current = () => {
+  const followRef = useRef(following);
+  followRef.current = following;
+  const moving = useRef(false); // our own view changes, not the client's
+  const fit = useRef((_animate: boolean) => {});
+  fit.current = (animate: boolean) => {
     const pts = pointsRef.current;
     if (!pts.length) return;
-    if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 15), { animate: false });
-    else map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40 + padRef.current, 40], paddingBottomRight: [40, 40], maxZoom: 17, animate: false });
+    moving.current = true;
+    const opts = { animate, duration: 0.8 };
+    if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 16), opts);
+    else map.fitBounds(L.latLngBounds(pts), { ...opts, paddingTopLeft: [48 + padRef.current, 64], paddingBottomRight: [64, 48], maxZoom: 17 });
+    // Leaflet ends a view change with moveend; animated or not, we are done by then.
+    map.once('moveend', () => { setTimeout(() => { moving.current = false; }, 50); });
+    if (!animate) setTimeout(() => { moving.current = false; }, 100);
   };
+
+  useEffect(() => {
+    // A drag is always the client's finger. A zoom may be ours (fitting the view),
+    // so only one that starts while we are not moving the map counts.
+    const onDrag = () => { if (followRef.current) { map.stop(); setFollowing(false); } };
+    const onZoom = () => { if (!moving.current && followRef.current) setFollowing(false); };
+    map.on('dragstart', onDrag);
+    map.on('zoomstart', onZoom);
+    return () => { map.off('dragstart', onDrag); map.off('zoomstart', onZoom); };
+  }, [map, setFollowing]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       map.invalidateSize({ pan: false });
       clearTimeout(timer);
-      timer = setTimeout(() => fit.current(), 120);
+      timer = setTimeout(() => { if (followRef.current) fit.current(false); }, 120);
     });
     ro.observe(map.getContainer());
     return () => { ro.disconnect(); clearTimeout(timer); };
   }, [map]);
 
-  useEffect(() => { fit.current(); }, [fitKey, recenter, padLeft]);
+  // Each new fix, route or target while following; the re-centre button always.
+  useEffect(() => { if (following) fit.current(true); }, [followKey, padLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (recenter) fit.current(true); }, [recenter]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -111,6 +181,7 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
   // Drop back to OSM if Mapbox rejects the tiles (bad/expired token), rather than a blank map.
   const [mapboxFailed, setMapboxFailed] = useState(false);
   const [recenter, setRecenter] = useState(0);
+  const [following, setFollowing] = useState(true);
   const btnRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (btnRef.current) L.DomEvent.disableClickPropagation(btnRef.current); }, []);
 
@@ -121,10 +192,9 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
   const same = (p: LatLng | null) => !!p && !!target && p[0] === target[0] && p[1] === target[1];
 
   const [solid, dashed] = useMemo(() => splitTail(route.coords), [route.coords]);
+  // In view: the driver, where they are heading, and the road left between them.
   const points = [driver, target, ...route.coords].filter(Boolean) as LatLng[];
-  // Refit on a new route or a new target — not on every fix, which would keep
-  // snapping the view back. Without a route the driver dot is followed.
-  const fitKey = `${route.fetchedAt ?? (driver ? driver.join(',') : '')}|${target?.join(',') ?? ''}`;
+  const followKey = `${driver?.join(',') ?? ''}|${target?.join(',') ?? ''}|${route.fetchedAt ?? ''}`;
   const center: LatLng = driver || target || pickup || [25.2048, 55.2708];
 
   return (
@@ -138,7 +208,8 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
           <TileLayer
             key="tiles-mapbox"
             eventHandlers={{ tileerror: () => setMapboxFailed(true) }}
-            url={`https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/512/{z}/{x}/{y}{r}?access_token=${MAPBOX_TOKEN}`}
+            // Mapbox's navigation style: English labels, clear roads and junctions.
+            url={`https://api.mapbox.com/styles/v1/mapbox/navigation-day-v1/tiles/512/{z}/{x}/{y}{r}?access_token=${MAPBOX_TOKEN}`}
             tileSize={512}
             zoomOffset={-1}
           />
@@ -158,17 +229,19 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         {multi && job.stops!.filter(s => validPoint(s.lat, s.lng)).map(s => (
           <Marker key={s.id} position={[s.lat!, s.lng!]} icon={stopIcon(s.seq, s.kind, !!s.handed_at, !!target && !same([s.lat!, s.lng!]))} />
         ))}
-        {driver && <Marker position={driver} icon={driverIcon} zIndexOffset={1000} />}
+        {driver && <DriverMarker to={driver} />}
 
-        <FitView points={points} fitKey={fitKey} recenter={recenter} padLeft={padLeft} />
+        <FollowView points={points} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
       </MapContainer>
 
       <div ref={btnRef} className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
         <button
           type="button"
-          onClick={() => setRecenter(n => n + 1)}
-          aria-label="Re-centre map"
-          className="w-11 h-11 rounded-full bg-white shadow-md border border-nokael-border flex items-center justify-center text-nokael-primary active:scale-95"
+          onClick={() => { setFollowing(true); setRecenter(n => n + 1); }}
+          aria-label={following ? 'Re-centre map' : 'Follow the driver again'}
+          aria-pressed={following}
+          className={`w-11 h-11 rounded-full shadow-md border flex items-center justify-center active:scale-95 ${
+            following ? 'bg-white border-nokael-border text-nokael-accent' : 'bg-nokael-accent border-nokael-accent text-white'}`}
         >
           <LocateFixed className="w-5 h-5" />
         </button>

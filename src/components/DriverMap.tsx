@@ -19,13 +19,22 @@ const pin = (color: string, dim: boolean) => L.divIcon({
   iconAnchor: [15, 37],
 });
 
-// The driver: a dot with a pulse, and an arrow showing which way they are going
-// (hidden until the direction is known). The arrow is turned in place, never redrawn.
+// The driver: a top-down car with a soft pulse under it, turned to face the
+// way they are driving (nose up until the direction is known). The car is
+// turned in place, never redrawn. All Nokael drivers drive cars.
+const CAR_SVG = `<svg viewBox="0 0 28 48" width="26" height="44" aria-hidden="true">
+  <rect x="2" y="2" width="24" height="44" rx="9" fill="#0f172a" stroke="#fff" stroke-width="2"/>
+  <path d="M6 15.5c2.3-2.2 13.7-2.2 16 0l-1.4 6.5c-4.2-1-9-1-13.2 0z" fill="#93c5fd"/>
+  <path d="M7.2 35c4.2.9 9.4.9 13.6 0l1.2 4.8c-4.8 1.7-11.2 1.7-16 0z" fill="#93c5fd" opacity=".85"/>
+  <rect x="5.2" y="23.5" width="17.6" height="10" rx="2" fill="#1e293b"/>
+  <rect x="6" y="3.6" width="4.2" height="2.4" rx="1.2" fill="#fde68a"/>
+  <rect x="17.8" y="3.6" width="4.2" height="2.4" rx="1.2" fill="#fde68a"/>
+</svg>`;
 const driverIcon = L.divIcon({
-  html: '<span class="track-driver-dot"><i class="track-driver-dir"></i><span></span></span>',
+  html: `<span class="track-driver-dot"><i class="track-driver-dir">${CAR_SVG}</i></span>`,
   className: '',
-  iconSize: [44, 44],
-  iconAnchor: [22, 22],
+  iconSize: [52, 52],
+  iconAnchor: [26, 26],
 });
 
 /** Driving directions from the driver's position to the client's point, in the phone's maps app. */

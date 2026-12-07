@@ -144,10 +144,9 @@ html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavio
 
 .track-code { font-size: 44px; letter-spacing: 0.22em; padding-left: 0.22em; }
 
-/* Driver on the map: a dot with a white ring and a soft halo. */
-.track-driver-dot { position: relative; display: block; width: 44px; height: 44px; }
-.track-driver-dot::before { content: ''; position: absolute; inset: 6px; border-radius: 9999px; background: rgba(3, 105, 161, .18); animation: trackHalo 2s ease-out infinite; }
-.track-driver-dot > span { position: absolute; left: 13px; top: 13px; width: 18px; height: 18px; border-radius: 9999px; background: var(--color-nokael-accent); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(15, 23, 42, .35); }
+/* Driver on the map: a top-down car over a soft halo. */
+.track-driver-dot { position: relative; display: block; width: 52px; height: 52px; }
+.track-driver-dot::before { content: ''; position: absolute; inset: 8px; border-radius: 9999px; background: rgba(3, 105, 161, .2); animation: trackHalo 2s ease-out infinite; }
 @keyframes trackHalo { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
 
 /* Small phones (Galaxy Fold cover, small Android) */
@@ -171,17 +170,12 @@ html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavio
 }
 .track-glass .stat-strip > div + div { border-left-color: rgba(15, 23, 42, 0.12); }
 
-/* Direction arrow on the driver dot (turned by DriverMap, hidden until known). */
+/* The car, turned by DriverMap to the direction of travel. */
 .track-driver-dir {
-  position: absolute; left: 0; top: 0; width: 44px; height: 44px; opacity: 0;
-  transition: transform .25s linear, opacity .3s; pointer-events: none;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  transition: transform .25s linear; pointer-events: none;
 }
-.track-driver-dir::before {
-  content: ''; position: absolute; left: 50%; top: 1px; transform: translateX(-50%);
-  border-left: 7px solid transparent; border-right: 7px solid transparent;
-  border-bottom: 11px solid var(--color-nokael-accent);
-  filter: drop-shadow(0 1px 1px rgba(255,255,255,.9));
-}
+.track-driver-dir svg { filter: drop-shadow(0 3px 4px rgba(15, 23, 42, .35)); }
 
 /* Waiting countdown: orange from the first second (it can lead to a charge). */
 .track-wait { background: rgba(255, 247, 237, 0.85); border: 1px solid rgba(251, 146, 60, 0.45); }

@@ -47,6 +47,13 @@ export const OFF_ROUTE_M = 250;
 /** Never refetch for an off-route driver more often than this. */
 export const OFF_ROUTE_MIN_GAP_MS = 30 * 1000;
 
+/** Length of a line in metres. */
+export function pathMeters(coords: LatLng[]): number {
+  let m = 0;
+  for (let i = 1; i < coords.length; i++) m += distanceMeters(coords[i - 1], coords[i]);
+  return m;
+}
+
 export interface RouteResult {
   /** Driving time in whole minutes (at least 1). */
   minutes: number;
@@ -185,9 +192,13 @@ export interface LiveRoute {
   loading: boolean;
   /** When the current route was fetched; changes only on a new lookup (use it to refit a map). */
   fetchedAt: number | null;
+  /** Road distance left, measured along `coords` on each fix (no request). Null when unknown. */
+  remainingM: number | null;
+  /** Length of the first route fetched to this stop: `1 - remainingM / legTotalM` is the progress. */
+  legTotalM: number | null;
 }
 
-type Fetched = { destKey: string; at: number; result: RouteResult | null };
+type Fetched = { destKey: string; at: number; result: RouteResult | null; totalM: number | null };
 
 /**
  * Live route and ETA from the driver to the job's next stop. `driver` is the
@@ -235,7 +246,13 @@ export function useLiveRoute(job: StopFields | null, driver: LatLng | null, fixA
       if (inFlight.current === destKey) inFlight.current = null;
       if (!mounted.current) return;
       // A failed refetch keeps the last good route rather than blanking it.
-      setFetched(prev => ({ destKey, at: Date.now(), result: result ?? (prev?.destKey === destKey ? prev.result : null) }));
+      setFetched(prev => {
+        const same = prev?.destKey === destKey;
+        const kept = result ?? (same ? prev!.result : null);
+        // The leg's length is the first route to this stop, so progress only grows.
+        const totalM = same && prev!.totalM != null ? prev!.totalM : kept ? pathMeters(kept.coords) : null;
+        return { destKey, at: Date.now(), result: kept, totalM };
+      });
       setNow(Date.now());
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,10 +260,10 @@ export function useLiveRoute(job: StopFields | null, driver: LatLng | null, fixA
 
   const current = fetched && fetched.destKey === destKey ? fetched : null;
   if (!dest || !current?.result) {
-    return { stop, minutes: null, arriveAt: null, coords: [], loading: !!dest && lat != null && !current, fetchedAt: null };
+    return { stop, minutes: null, arriveAt: null, coords: [], loading: !!dest && lat != null && !current, fetchedAt: null, remainingM: null, legTotalM: null };
   }
   const arriveAt = new Date(current.at + current.result.minutes * 60_000);
   const minutes = Math.max(1, Math.round((arriveAt.getTime() - now) / 60_000));
   const coords = lat != null && lng != null ? locateOnRoute([lat, lng], current.result.coords).rest : current.result.coords;
-  return { stop, minutes, arriveAt, coords, loading: false, fetchedAt: current.at };
+  return { stop, minutes, arriveAt, coords, loading: false, fetchedAt: current.at, remainingM: pathMeters(coords), legTotalM: current.totalM };
 }

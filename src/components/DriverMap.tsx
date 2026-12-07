@@ -1,206 +1,303 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { LocateFixed } from 'lucide-react';
 import { Job, isStopJob } from '../types';
-import { useLiveRoute } from '../lib/route';
-import { Loader2, Navigation, Clock } from 'lucide-react';
-import { renderToString } from 'react-dom/server';
+import { locateOnRoute, nextStop, pathMeters, useLiveRoute, type LatLng, type LiveRoute } from '../lib/route';
+import { metersBetween, validPoint } from './track/phase';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
+const ROUTE_COLOR = '#0369A1'; // nokael-accent
+/** The last stretch to the pin is drawn dashed, like a walk to the door. */
+const DASHED_TAIL_M = 150;
 
-// --- CUSTOM SVG ICONS (L.divIcon) ---
-// Pickup (Green)
-const pickupIcon = L.divIcon({
-  html: renderToString(
-    <div className="bg-white p-1 rounded-full shadow-lg border-2 border-nokael-primary flex items-center justify-center">
-      <div className="w-4 h-4 text-nokael-primary">
-         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-      </div>
-    </div>
-  ),
+const pin = (color: string, dim: boolean) => L.divIcon({
+  html: `<svg width="30" height="38" viewBox="0 0 30 38" style="opacity:${dim ? 0.4 : 1};filter:drop-shadow(0 3px 4px rgba(15,23,42,.3))"><path d="M15 1C7.3 1 1 7.1 1 14.7 1 24.6 15 37 15 37s14-12.4 14-22.3C29 7.1 22.7 1 15 1z" fill="${color}" stroke="#fff" stroke-width="2"/><circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>`,
   className: '',
-  iconSize: [32, 32],
-  iconAnchor: [16, 32],
+  iconSize: [30, 38],
+  iconAnchor: [15, 37],
 });
 
-// Delivery (Red)
-const deliveryIcon = L.divIcon({
-  html: renderToString(
-    <div className="bg-white p-1 rounded-full shadow-lg border-2 border-red-500 flex items-center justify-center">
-      <div className="w-4 h-4 text-red-500">
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-      </div>
-    </div>
-  ),
-  className: '',
-  iconSize: [32, 32],
-  iconAnchor: [16, 32],
-});
-
-// Driver (Pulsing blue Navigation arrow)
+// The driver: a dot with a pulse, and an arrow showing which way they are going
+// (hidden until the direction is known). The arrow is turned in place, never redrawn.
 const driverIcon = L.divIcon({
-  html: renderToString(
-    <div className="bg-nokael-primary p-2 rounded-full shadow-xl animate-pulse flex items-center justify-center">
-       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-white"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-    </div>
-  ),
+  html: '<span class="track-driver-dot"><i class="track-driver-dir"></i><span></span></span>',
   className: '',
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
+  iconSize: [44, 44],
+  iconAnchor: [22, 22],
 });
 
-/** Multi-stop jobs: a numbered pin per stop (grey once handed over). */
-const stopIcon = (n: number, kind: 'pickup' | 'drop', done: boolean) => L.divIcon({
-  html: `<div style="width:24px;height:24px;border-radius:9999px;background:${done ? '#94a3b8' : kind === 'pickup' ? '#0f172a' : '#ef4444'};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font:700 11px/20px system-ui;text-align:center">${n}</div>`,
-  className: '',
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-});
-
-interface DriverMapProps {
-  job: Job;
-  /** Minutes to the driver's next stop, or null when there's no estimate. */
-  onEta?: (minutes: number | null) => void;
+/** Compass bearing from a to b, in degrees. */
+function bearing(a: LatLng, b: LatLng): number {
+  const r = Math.PI / 180;
+  const y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r);
+  const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
 }
 
-// Fit to the route when a new one is fetched (not on every position update,
-// which would keep snapping the view back); follow the driver until then.
-function MapUpdater({ center, route, routeVersion }: { center: [number, number], route: [number, number][], routeVersion: number | null }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (routeVersion != null && route.length > 0) {
-      map.fitBounds(L.latLngBounds(route), { padding: [50, 50] });
+/** The point `m` metres along a line. */
+function along(line: LatLng[], m: number): LatLng {
+  for (let i = 1; i < line.length; i++) {
+    const seg = metersBetween(line[i - 1], line[i]);
+    if (m <= seg) {
+      const t = seg ? m / seg : 0;
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeVersion, map]);
+    m -= seg;
+  }
+  return line[line.length - 1];
+}
+
+/**
+ * The driver's marker glides to each new fix (about a second) instead of
+ * jumping, like a navigation app, and points the way they are going. When both
+ * fixes lie on the road route it glides along the road (round corners), not
+ * in a straight line across the blocks.
+ */
+function DriverMarker({ to, road }: { to: LatLng; road: LatLng[] }) {
+  const ref = useRef<L.Marker | null>(null);
+  const shown = useRef<LatLng>(to);
+  const lastRoad = useRef<LatLng[]>(road); // the route as it was drawn from the previous fix on
+  useEffect(() => {
+    const m = ref.current;
+    const prev = lastRoad.current;
+    lastRoad.current = road;
+    if (!m) return;
+    const from = shown.current;
+
+    // The way from the old fix to the new one: along the road when both are on it.
+    let path: LatLng[] = [from, to];
+    if (prev.length >= 2 && metersBetween(from, prev[0]) < 60) {
+      const hit = locateOnRoute(to, prev);
+      if (hit.d < 60) {
+        const rest = hit.rest; // the line from the new fix onward
+        path = [from, ...prev.slice(1, prev.length - (rest.length - 1)), rest[0]];
+      }
+    }
+    const total = pathMeters(path);
+
+    const turn = (a: LatLng, b: LatLng) => {
+      if (metersBetween(a, b) < 3) return;
+      const dir = m.getElement()?.querySelector<HTMLElement>('.track-driver-dir');
+      if (dir) { dir.style.opacity = '1'; dir.style.transform = `rotate(${bearing(a, b)}deg)`; }
+    };
+    // Long jumps (a fix after a gap) and reduced motion move at once.
+    if (total < 3 || total > 3000 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turn(from, to);
+      shown.current = to;
+      m.setLatLng(to);
+      return;
+    }
+    const ms = Math.min(2500, Math.max(800, total * 4));
+    const start = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      const p = along(path, total * e);
+      turn(shown.current, p);
+      shown.current = p;
+      m.setLatLng(p);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to[0], to[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Marker ref={ref} position={shown.current} icon={driverIcon} zIndexOffset={1000} />;
+}
+
+/** Multi-stop jobs: a numbered pin per stop (grey once handed over). */
+const stopIcon = (n: number, kind: 'pickup' | 'drop', done: boolean, dim: boolean) => L.divIcon({
+  html: `<div style="width:26px;height:26px;border-radius:9999px;background:${done ? '#94a3b8' : kind === 'pickup' ? '#0f172a' : '#ef4444'};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font:700 11px/22px system-ui;text-align:center;opacity:${dim ? 0.45 : 1}">${n}</div>`,
+  className: '',
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+});
+
+/** Split a route into the solid part and the dashed last DASHED_TAIL_M metres. */
+function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
+  if (coords.length < 2) return [coords, []];
+  let m = 0;
+  for (let i = coords.length - 1; i > 0; i--) {
+    const seg = metersBetween(coords[i - 1], coords[i]);
+    if (m + seg >= DASHED_TAIL_M) {
+      // The split falls inside this segment: cut it exactly DASHED_TAIL_M from the end.
+      const t = seg ? (DASHED_TAIL_M - m) / seg : 0;
+      const a = coords[i], b = coords[i - 1];
+      const cut: LatLng = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return [[...coords.slice(0, i), cut], [cut, ...coords.slice(i)]];
+    }
+    m += seg;
+  }
+  return [[], coords];
+}
+
+/**
+ * Follow mode, like a navigation app: while following, every new fix keeps
+ * the driver and their destination in view (zooming in as they get close).
+ * Panning or zooming by hand stops following, so the client can look around;
+ * the re-centre button turns it back on. Leaflet doesn't notice its box
+ * changing size (the map slides between screens), so a ResizeObserver tells it.
+ */
+function FollowView({ points, followKey, recenter, padLeft, following, setFollowing }: {
+  points: LatLng[]; followKey: string; recenter: number; padLeft: number;
+  following: boolean; setFollowing: (f: boolean) => void;
+}) {
+  const map = useMap();
+  const pointsRef = useRef(points);
+  pointsRef.current = points;
+  const padRef = useRef(padLeft);
+  padRef.current = padLeft;
+  const followRef = useRef(following);
+  followRef.current = following;
+  const moving = useRef(false); // our own view changes, not the client's
+  const fit = useRef((_animate: boolean) => {});
+  fit.current = (animate: boolean) => {
+    const pts = pointsRef.current;
+    if (!pts.length) return;
+    moving.current = true;
+    const opts = { animate, duration: 0.8 };
+    if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 16), opts);
+    else map.fitBounds(L.latLngBounds(pts), { ...opts, paddingTopLeft: [48 + padRef.current, 64], paddingBottomRight: [64, 48], maxZoom: 17 });
+    // Leaflet ends a view change with moveend; animated or not, we are done by then.
+    map.once('moveend', () => { setTimeout(() => { moving.current = false; }, 50); });
+    if (!animate) setTimeout(() => { moving.current = false; }, 100);
+  };
 
   useEffect(() => {
-    if (routeVersion == null) map.setView(center, map.getZoom());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center[0], center[1], routeVersion, map]);
+    // A drag is always the client's finger. A zoom may be ours (fitting the view),
+    // so only one that starts while we are not moving the map counts.
+    const onDrag = () => { if (followRef.current) { map.stop(); setFollowing(false); } };
+    const onZoom = () => { if (!moving.current && followRef.current) setFollowing(false); };
+    map.on('dragstart', onDrag);
+    map.on('zoomstart', onZoom);
+    return () => { map.off('dragstart', onDrag); map.off('zoomstart', onZoom); };
+  }, [map, setFollowing]);
 
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false });
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (followRef.current) fit.current(false); }, 120);
+    });
+    ro.observe(map.getContainer());
+    return () => { ro.disconnect(); clearTimeout(timer); };
+  }, [map]);
+
+  // Each new fix, route or target while following; the re-centre button always.
+  useEffect(() => { if (following) fit.current(true); }, [followKey, padLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (recenter) fit.current(true); }, [recenter]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
-export default function DriverMap({ job, onEta }: DriverMapProps) {
+interface DriverMapProps {
+  job: Job;
+  /**
+   * From useLiveRoute in the screen, so the sheet and the map agree. Without it
+   * (ConfirmationPage) the map looks the route up itself, sits in its own
+   * fixed-height card and shows the ETA as a chip.
+   */
+  route?: LiveRoute;
+  /** The pin this screen is about (pickup, drop-off or a stop). */
+  target?: LatLng | null;
+  className?: string;
+  /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
+  padLeft?: number;
+  /** More round buttons under the re-centre button (the tracking page's Call button). */
+  controls?: ReactNode;
+}
+
+export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, controls }: DriverMapProps) {
+  const standalone = !given;
+  const own = useLiveRoute(standalone ? job : null, standalone ? validPoint(job.driver_lat, job.driver_lng) : null, job.driver_updated_at);
+  const route = given ?? own;
+  const target = givenTarget !== undefined ? givenTarget : (standalone ? nextStop(job)?.target ?? null : null);
   // Drop back to OSM if Mapbox rejects the tiles (bad/expired token), rather than a blank map.
   const [mapboxFailed, setMapboxFailed] = useState(false);
+  const [recenter, setRecenter] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const btnRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (btnRef.current) L.DomEvent.disableClickPropagation(btnRef.current); }, []);
 
-  const pickup: [number, number] | null = job.pickup_lat && job.pickup_lng ? [job.pickup_lat, job.pickup_lng] : null;
-  const delivery: [number, number] | null = job.delivery_lat && job.delivery_lng ? [job.delivery_lat, job.delivery_lng] : null;
-  const driver: [number, number] | null = job.driver_lat && job.driver_lng ? [job.driver_lat, job.driver_lng] : null;
+  const driver = validPoint(job.driver_lat, job.driver_lng);
+  const pickup = validPoint(job.pickup_lat, job.pickup_lng);
+  const delivery = validPoint(job.delivery_lat, job.delivery_lng);
+  const multi = isStopJob(job);
+  const same = (p: LatLng | null) => !!p && !!target && p[0] === target[0] && p[1] === target[1];
 
-  // Road route + ETA to the next stop (pickup until collected, then drop-off;
-  // none once the driver has arrived there or the job is over). lib/route
-  // decides when to look the route up again — same rules as the dashboard.
-  const live = useLiveRoute(job, driver, job.driver_updated_at);
-  const collected = live.stop?.kind === 'delivery';
-  const etaMinutes = live.stop?.arrived ? null : live.minutes;
-  const routeData = live.coords;
-
-  useEffect(() => { onEta?.(etaMinutes); }, [etaMinutes, onEta]);
-
-  const mapCenter: [number, number] = driver || pickup || [25.2048, 55.2708];
+  const [solid, dashed] = useMemo(() => splitTail(route.coords), [route.coords]);
+  // In view: the driver, where they are heading, and the road left between them.
+  const points = [driver, target, ...route.coords].filter(Boolean) as LatLng[];
+  const followKey = `${driver?.join(',') ?? ''}|${target?.join(',') ?? ''}|${route.fetchedAt ?? ''}`;
+  const center: LatLng = driver || target || pickup || [25.2048, 55.2708];
 
   return (
-    <div className="nokael-card !p-0 overflow-hidden border-nokael-border shadow-2xl bg-white group">
-      <div className="h-[300px] sm:h-[400px] lg:h-[450px] w-full relative bg-slate-100 transition-all duration-500">
-        <MapContainer 
-          center={mapCenter} 
-          zoom={13} 
-          style={{ height: '100%', width: '100%' }}
-          zoomControl={false}
-          attributionControl={false}
-        >
-          {/* OSM's standard tiles label places in the local language (Arabic in the UAE);
-              the portal is English, so use Mapbox Streets and fall back to OSM without a working token. */}
-          {MAPBOX_TOKEN && !mapboxFailed ? (
-            <TileLayer
-              key="tiles-mapbox"
-              eventHandlers={{ tileerror: () => setMapboxFailed(true) }}
-              url={`https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}{r}?access_token=${MAPBOX_TOKEN}`}
-              tileSize={512}
-              zoomOffset={-1}
-            />
-          ) : (
-            <TileLayer
-              key="tiles-osm"
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-          )}
-          
-          {!isStopJob(job) && pickup && <Marker position={pickup} icon={pickupIcon} />}
-          {!isStopJob(job) && delivery && <Marker position={delivery} icon={deliveryIcon} />}
-          {isStopJob(job) && job.stops!.filter(s => s.lat != null && s.lng != null).map(s => (
-            <Marker key={s.id} position={[s.lat!, s.lng!]} icon={stopIcon(s.seq, s.kind, !!s.handed_at)} />
-          ))}
-          {driver && <Marker position={driver} icon={driverIcon} />}
-          
-          {routeData.length > 0 && (
-            <Polyline 
-              positions={routeData} 
-              pathOptions={{ color: '#0066FF', weight: 4, opacity: 0.7, lineJoin: 'round' }} 
-            />
-          )}
-
-          <MapUpdater center={mapCenter} route={routeData} routeVersion={live.fetchedAt} />
-        </MapContainer>
-
-        {/* TOP OVERLAY: LIVE INDICATOR */}
-        <div className="absolute top-6 left-6 z-[1000] flex items-center gap-2.5 bg-white/95 backdrop-blur px-4 py-2 rounded-full border border-nokael-border shadow-xl ring-1 ring-black/5 animate-in slide-in-from-left duration-700">
-          <div className="w-2.5 h-2.5 bg-nokael-accent rounded-full animate-pulse shadow-[0_0_12px_rgba(255,165,0,0.5)]" />
-          <span className="text-[10px] font-black uppercase text-nokael-primary tracking-[0.2em]">Live Tracking</span>
-        </div>
-
-        {/* TOP RIGHT: ETA OVERLAY */}
-        {etaMinutes != null && (
-          <div className="absolute top-6 right-6 z-[1000] animate-in slide-in-from-right zoom-in duration-500">
-            <div className="bg-nokael-primary text-white pl-4 pr-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-3 border border-white/20">
-              <Clock className="w-4 h-4 text-nokael-accent" />
-              <div className="flex flex-col">
-                <span className="text-[8px] font-black uppercase tracking-widest text-white/60">
-                  {live.stop?.seq ? `At stop ${live.stop.seq} in` : collected ? 'Arriving in' : 'At pickup in'}
-                </span>
-                <span className="text-xs font-black tracking-widest leading-none">{etaMinutes} MIN</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* BOTTOM RIGHT: FOCUS ICON */}
-        <div className="absolute bottom-6 right-6 z-[1000] animate-in fade-in duration-1000">
-           <div className="w-10 h-10 bg-white/95 backdrop-blur rounded-xl border border-nokael-border shadow-lg flex items-center justify-center text-nokael-primary hover:bg-white cursor-pointer transition-colors">
-              <Navigation className="w-5 h-5" />
-           </div>
-        </div>
-      </div>
-
-      <div className="p-6 bg-white border-t border-nokael-border flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-nokael-primary/5 rounded-2xl flex items-center justify-center border border-nokael-primary/10 shadow-inner">
-            <Navigation className="w-6 h-6 text-nokael-primary" />
-          </div>
-          <div>
-            <p className="text-[10px] font-black uppercase text-nokael-primary/40 tracking-[0.15em] mb-0.5">Asset Location Status</p>
-            <p className="text-sm font-black text-nokael-primary uppercase">
-              {driver ? 'Position Uplink Active' : 'Polling Satellite Signal...'}
-            </p>
-          </div>
-        </div>
-        {!driver ? (
-          <div className="flex items-center gap-3 bg-nokael-accent/5 px-4 py-2 rounded-xl border border-nokael-accent/10">
-            <span className="text-[10px] font-black uppercase text-nokael-accent tracking-widest">Searching...</span>
-            <Loader2 className="w-4 h-4 text-nokael-accent animate-spin" />
-          </div>
+    <div className={standalone
+      ? `relative w-full h-[300px] sm:h-[400px] rounded-2xl overflow-hidden border border-nokael-border shadow-sm bg-slate-100 ${className}`
+      : `relative w-full h-full bg-slate-100 ${className}`}>
+      <MapContainer center={center} zoom={14} style={{ height: '100%', width: '100%' }} zoomControl={false} attributionControl={false}>
+        {/* OSM's standard tiles label places in the local language (Arabic in the UAE);
+            the portal is English, so use Mapbox and fall back to OSM without a working token. */}
+        {MAPBOX_TOKEN && !mapboxFailed ? (
+          <TileLayer
+            key="tiles-mapbox"
+            eventHandlers={{ tileerror: () => setMapboxFailed(true) }}
+            // Mapbox's navigation style: English labels, clear roads and junctions.
+            url={`https://api.mapbox.com/styles/v1/mapbox/navigation-day-v1/tiles/512/{z}/{x}/{y}{r}?access_token=${MAPBOX_TOKEN}`}
+            tileSize={512}
+            zoomOffset={-1}
+          />
         ) : (
-          <div className="flex items-center gap-2 bg-nokael-success/5 px-4 py-2 rounded-xl border border-nokael-success/10">
-             <div className="w-1.5 h-1.5 bg-nokael-success rounded-full animate-pulse" />
-             <span className="text-[10px] font-black uppercase text-nokael-success tracking-widest">Synced</span>
-          </div>
+          <TileLayer key="tiles-osm" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
         )}
+
+        {solid.length > 1 && (
+          <Polyline positions={solid} pathOptions={{ color: ROUTE_COLOR, weight: 5, opacity: 0.9, lineJoin: 'round', lineCap: 'round' }} />
+        )}
+        {dashed.length > 1 && (
+          <Polyline positions={dashed} pathOptions={{ color: ROUTE_COLOR, weight: 5, opacity: 0.9, dashArray: '2 8', lineCap: 'round' }} />
+        )}
+
+        {!multi && pickup && <Marker position={pickup} icon={pin('#0f172a', !!target && !same(pickup))} />}
+        {!multi && delivery && <Marker position={delivery} icon={pin('#ef4444', !!target && !same(delivery))} />}
+        {multi && job.stops!.filter(s => validPoint(s.lat, s.lng)).map(s => (
+          <Marker key={s.id} position={[s.lat!, s.lng!]} icon={stopIcon(s.seq, s.kind, !!s.handed_at, !!target && !same([s.lat!, s.lng!]))} />
+        ))}
+        {driver && <DriverMarker to={driver} road={route.coords} />}
+
+        <FollowView points={points} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
+      </MapContainer>
+
+      <div ref={btnRef} className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => { setFollowing(true); setRecenter(n => n + 1); }}
+          aria-label={following ? 'Re-centre map' : 'Follow the driver again'}
+          aria-pressed={following}
+          className={`w-11 h-11 rounded-full shadow-md border flex items-center justify-center active:scale-95 ${
+            following ? 'bg-white border-nokael-border text-nokael-accent' : 'bg-nokael-accent border-nokael-accent text-white'}`}
+        >
+          <LocateFixed className="w-5 h-5" />
+        </button>
+        {controls}
       </div>
+      {standalone && route.minutes != null && !route.stop?.arrived && (
+        <span className="absolute bottom-3 left-3 z-[1000] h-9 px-3 rounded-full bg-nokael-primary text-white shadow-md text-[12px] font-semibold inline-flex items-center">
+          {route.stop?.seq ? `At stop ${route.stop.seq}` : route.stop?.kind === 'delivery' ? 'Arriving' : 'At pickup'} in {route.minutes} min
+        </span>
+      )}
+      {driver && (
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${driver[0]},${driver[1]}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute top-3 left-3 z-[1000] h-11 px-4 rounded-full bg-white/95 shadow-md border border-nokael-border text-[12px] font-semibold text-nokael-accent no-underline inline-flex items-center"
+        >
+          Open in Maps
+        </a>
+      )}
     </div>
   );
 }

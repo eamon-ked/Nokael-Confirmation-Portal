@@ -25,22 +25,70 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 }
 
 /** Initial, name, vehicle · plate. */
+const titleCase = (n: string) => n.trim().split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
+/**
+ * The driver card: initial, name, car · plate. Tapping it opens the details —
+ * who the driver is and the car to look out for, with the plate shown large so
+ * the client can match it to the car that arrives.
+ */
 export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
+  const [open, setOpen] = useState(false);
   if (!v.job.driver_id) {
     return <p className="text-sm text-nokael-text-muted">A driver hasn't been assigned yet. Dispatch can help with any questions.</p>;
   }
+  const dr = v.driver;
+  const name = dr?.full_name ? titleCase(dr.full_name) : `Your ${orgBrand()} driver`;
+  const car = [dr?.vehicle_make, dr?.vehicle_model].filter(Boolean).join(' ');
+  const rows: [string, string | null | undefined][] = [
+    ['Car', car || null],
+    ['Type', dr?.vehicle_type ? titleCase(dr.vehicle_type) : null],
+  ];
   return (
-    <div className="flex items-center gap-3">
-      <span className="w-12 h-12 rounded-full bg-nokael-primary text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden>
-        {(v.driver?.full_name || 'N').trim().charAt(0).toUpperCase()}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold text-nokael-primary truncate">{v.driver?.full_name || `Your ${orgBrand()} driver`}</p>
-        <p className="text-[13px] text-nokael-text-muted truncate">
-          {[v.vehicle, v.driver?.vehicle_plate].filter(Boolean).join(' · ') || `Verified ${orgBrand()} courier`}
-        </p>
-      </div>
-      {right}
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-label={`${name}, ${open ? 'hide' : 'show'} driver and car details`}
+        className="w-full flex items-center gap-3 text-left min-h-[48px]"
+      >
+        <span className="w-12 h-12 rounded-full bg-nokael-primary text-white flex items-center justify-center text-lg font-bold shrink-0" aria-hidden>
+          {name.charAt(0).toUpperCase()}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-nokael-primary truncate">{name}</span>
+          <span className="block text-[13px] text-nokael-text-muted truncate">
+            {[v.vehicle, dr?.vehicle_plate].filter(Boolean).join(' · ') || `Verified ${orgBrand()} courier`}
+          </span>
+        </span>
+        {right}
+        <ChevronDown className={`w-5 h-5 shrink-0 text-nokael-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      {open && (
+        <div className="mt-3 pt-3 border-t border-nokael-border space-y-3 animate-[fadeIn_.2s_ease-out]">
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold text-nokael-success">
+            <CheckCircle2 className="w-4 h-4" /> Verified {orgBrand()} driver
+          </p>
+          {dr?.vehicle_plate && (
+            <div>
+              <p className="info-label">Look for this plate</p>
+              <span className="track-plate">{dr.vehicle_plate}</span>
+            </div>
+          )}
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-nokael-text-muted">Driver</dt><dd className="font-semibold text-nokael-primary">{name}</dd>
+            {rows.filter(([, val]) => val).map(([k, val]) => (
+              <div key={k} className="contents">
+                <dt className="text-nokael-text-muted">{k}</dt><dd className="font-semibold text-nokael-primary">{val}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-[12px] text-nokael-text-muted">
+            Only hand over to this driver, and only with your code. If a different person or car arrives, call dispatch before handing anything over.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

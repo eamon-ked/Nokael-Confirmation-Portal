@@ -158,3 +158,15 @@ html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavio
 @media (prefers-reduced-motion: reduce) {
   .track-driver-dot::before { animation: none; }
 }
+
+/* En-route strip pulled down: frosted glass over the map. */
+.track-glass {
+  background: rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: 0 -4px 24px rgba(15, 23, 42, 0.10);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .track-glass { background: rgba(255, 255, 255, 0.92); }
+}
+.track-glass .stat-strip > div + div { border-left-color: rgba(15, 23, 42, 0.12); }

@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { LocateFixed } from 'lucide-react';
 import { Job, isStopJob } from '../types';
-import { nextStop, useLiveRoute, type LatLng, type LiveRoute } from '../lib/route';
+import { locateOnRoute, nextStop, pathMeters, useLiveRoute, type LatLng, type LiveRoute } from '../lib/route';
 import { metersBetween, validPoint } from './track/phase';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
@@ -36,31 +36,67 @@ function bearing(a: LatLng, b: LatLng): number {
   return (Math.atan2(y, x) / r + 360) % 360;
 }
 
+/** The point `m` metres along a line. */
+function along(line: LatLng[], m: number): LatLng {
+  for (let i = 1; i < line.length; i++) {
+    const seg = metersBetween(line[i - 1], line[i]);
+    if (m <= seg) {
+      const t = seg ? m / seg : 0;
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    }
+    m -= seg;
+  }
+  return line[line.length - 1];
+}
+
 /**
  * The driver's marker glides to each new fix (about a second) instead of
- * jumping, like a navigation app, and points the way they moved.
+ * jumping, like a navigation app, and points the way they are going. When both
+ * fixes lie on the road route it glides along the road (round corners), not
+ * in a straight line across the blocks.
  */
-function DriverMarker({ to }: { to: LatLng }) {
+function DriverMarker({ to, road }: { to: LatLng; road: LatLng[] }) {
   const ref = useRef<L.Marker | null>(null);
   const shown = useRef<LatLng>(to);
-  const heading = useRef<number | null>(null);
+  const lastRoad = useRef<LatLng[]>(road); // the route as it was drawn from the previous fix on
   useEffect(() => {
     const m = ref.current;
+    const prev = lastRoad.current;
+    lastRoad.current = road;
     if (!m) return;
     const from = shown.current;
-    if (metersBetween(from, to) > 8) heading.current = bearing(from, to);
-    const dir = m.getElement()?.querySelector<HTMLElement>('.track-driver-dir');
-    if (dir && heading.current != null) { dir.style.opacity = '1'; dir.style.transform = `rotate(${heading.current}deg)`; }
-    // Long jumps (a fix after a gap) and reduced motion move at once.
-    if (metersBetween(from, to) > 2000 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      shown.current = to; m.setLatLng(to); return;
+
+    // The way from the old fix to the new one: along the road when both are on it.
+    let path: LatLng[] = [from, to];
+    if (prev.length >= 2 && metersBetween(from, prev[0]) < 60) {
+      const hit = locateOnRoute(to, prev);
+      if (hit.d < 60) {
+        const rest = hit.rest; // the line from the new fix onward
+        path = [from, ...prev.slice(1, prev.length - (rest.length - 1)), rest[0]];
+      }
     }
+    const total = pathMeters(path);
+
+    const turn = (a: LatLng, b: LatLng) => {
+      if (metersBetween(a, b) < 3) return;
+      const dir = m.getElement()?.querySelector<HTMLElement>('.track-driver-dir');
+      if (dir) { dir.style.opacity = '1'; dir.style.transform = `rotate(${bearing(a, b)}deg)`; }
+    };
+    // Long jumps (a fix after a gap) and reduced motion move at once.
+    if (total < 3 || total > 3000 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      turn(from, to);
+      shown.current = to;
+      m.setLatLng(to);
+      return;
+    }
+    const ms = Math.min(2500, Math.max(800, total * 4));
     const start = performance.now();
     let raf = 0;
     const step = (t: number) => {
-      const k = Math.min(1, (t - start) / 1000);
-      const e = 1 - (1 - k) ** 3;
-      const p: LatLng = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e];
+      const k = Math.min(1, (t - start) / ms);
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      const p = along(path, total * e);
+      turn(shown.current, p);
       shown.current = p;
       m.setLatLng(p);
       if (k < 1) raf = requestAnimationFrame(step);
@@ -229,7 +265,7 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         {multi && job.stops!.filter(s => validPoint(s.lat, s.lng)).map(s => (
           <Marker key={s.id} position={[s.lat!, s.lng!]} icon={stopIcon(s.seq, s.kind, !!s.handed_at, !!target && !same([s.lat!, s.lng!]))} />
         ))}
-        {driver && <DriverMarker to={driver} />}
+        {driver && <DriverMarker to={driver} road={route.coords} />}
 
         <FollowView points={points} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
       </MapContainer>

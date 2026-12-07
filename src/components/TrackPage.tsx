@@ -142,7 +142,8 @@ export default function TrackPage() {
   }
 
   const isLive = group === 'live';
-  const fake = mock && !mock.loading && isLive ? mock.mod.fakeRoute(view.job, p.target) : null;
+  // Test mode uses the real road route when there is a Mapbox key; a straight stand-in only without one.
+  const fake = mock && !mock.loading && isLive && !import.meta.env.VITE_MAPBOX_TOKEN ? mock.mod.fakeRoute(view.job, p.target) : null;
   const props = { v: view, d, token };
 
   return (

@@ -2,7 +2,7 @@
 // minutes and arrival. Near or at the viewer's point: the map slides to the
 // bottom and the handover code takes the top. One component for both, so the
 // map is never remounted and the route is never looked up again for the swap.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CheckCircle2, KeyRound, MapPin, Package } from 'lucide-react';
 import { useLiveRoute, type LatLng, type LiveRoute } from '@/src/lib/route';
@@ -10,12 +10,13 @@ import { orgTimeZone } from '@/src/lib/org';
 import { windowFit } from '@/src/lib/utils';
 import CustodyTimeline from '../CustodyTimeline';
 import {
-  CallButtons, Card, CodeCard, CodeUsedNote, Collapsible, DriverRow, NotifyButton, OwnCodeRow, PolicyLine,
-  QuotedNote, ReadyButton, SharePin, TripTimeline, type ScreenProps,
+  CallButtons, Card, CodeUsedNote, Collapsible, DriverRow, NotifyButton, OwnCodeRow, PolicyLine,
+  ReadyButton, SharePin, TripTimeline, type ScreenProps,
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import StepTracker from './StepTracker';
 import TopBar from './TopBar';
+import AtPointPanel from './AtPointPanel';
 import type { PhaseInfo } from './phase';
 import { timeAgo } from './helpers';
 
@@ -98,22 +99,80 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
   const sheetRef = useRef<HTMLDivElement>(null);
   useEffect(() => { sheetRef.current?.scrollTo({ top: 0 }); }, [atPoint]);
 
+  // Height of the area under the header: the code screen's split is in pixels.
+  const areaRef = useRef<HTMLDivElement>(null);
+  const [areaH, setAreaH] = useState(0);
+  useLayoutEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const on = () => setAreaH(el.clientHeight);
+    on();
+    const ro = new ResizeObserver(on);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // The code panel's full height, and its height with the help lines folded away.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ full: number; compact: number } | null>(null);
+  const compactRef = useRef(false);
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!atPoint || !el) return;
+    const measure = () => {
+      if (compactRef.current) return; // help lines hidden: keep the last full measure
+      const helps = [...el.querySelectorAll<HTMLElement>('.at-help')]
+        .reduce((n, h) => n + h.offsetHeight + parseFloat(getComputedStyle(h).marginTop || '0'), 0);
+      setFit(f => (f && f.full === el.offsetHeight ? f : { full: el.offsetHeight, compact: el.offsetHeight - helps }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [atPoint]);
+
+  // The client can drag the line between code and map: the map grows to see
+  // the driver, or shrinks, but never hides the code and never disappears.
+  const vertical = mode === 'portrait' || mode === 'small';
+  const [split, setSplit] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ y: number; h: number } | null>(null);
+  useEffect(() => { setSplit(null); }, [p.key]);
+  const minMap = Math.round(areaH * 0.28);
+  const lo = fit ? fit.compact : 0;
+  const hi = fit ? Math.max(lo, Math.min(areaH - minMap, fit.full + Math.round(areaH * 0.15))) : 0;
+  const clampH = (h: number) => Math.round(Math.min(hi, Math.max(lo, h)));
+  const sheetH = fit ? clampH(split ?? Math.min(fit.full, areaH - minMap)) : 0;
+  const compact = !!fit && atPoint && (vertical ? sheetH < fit.full - 1 : mode === 'landscape' && areaH < fit.full);
+  compactRef.current = compact;
+
   // A change of layout (rotation, resize) jumps; only the screen swap slides.
   const lastMode = useRef(mode);
   const modeChanged = lastMode.current !== mode;
   useEffect(() => { lastMode.current = mode; }, [mode]);
-  const transition = reduce || modeChanged ? { duration: 0 } : { type: 'tween' as const, duration: 0.45, ease: [0.32, 0.72, 0, 1] as const };
+  const transition = reduce || modeChanged || dragging ? { duration: 0 } : { type: 'tween' as const, duration: 0.45, ease: [0.32, 0.72, 0, 1] as const };
 
-  const box = LAYOUT[mode][atPoint ? 'at' : 'en'];
+  const px = (n: number) => `${Math.round(n)}px`;
+  let box = LAYOUT[mode][atPoint ? 'at' : 'en'];
+  if (vertical && areaH > 0) {
+    // Same layout in pixels, so the slide and the drag share one unit.
+    const pct = (b: Box): Box => ({ ...b, top: px(areaH * parseFloat(b.top) / 100), height: px(areaH * parseFloat(b.height) / 100) });
+    box = atPoint && fit
+      ? { sheet: { top: '0px', left: '0%', width: '100%', height: px(sheetH) }, map: { top: px(sheetH - 24), left: '0%', width: '100%', height: px(areaH - sheetH + 24) } }
+      : { sheet: pct(box.sheet), map: pct(box.map) };
+  } else if (mode === 'wide' && atPoint && fit) {
+    box = { ...box, sheet: { ...box.sheet, height: px(Math.min(fit.full, areaH - 32)) } };
+  }
   const sheetBox = showMap ? box.sheet : mode === 'wide' ? box.sheet : full;
   const shape = mode === 'wide' ? 'rounded-3xl shadow-2xl'
     : mode === 'landscape' ? 'shadow-[-8px_0_30px_rgba(15,23,42,0.08)]'
     : !showMap ? ''
     : atPoint ? 'rounded-b-3xl shadow-[0_8px_30px_rgba(15,23,42,0.12)]' : 'rounded-t-3xl shadow-[0_-8px_30px_rgba(15,23,42,0.08)]';
-  const handle = showMap && !atPoint && (mode === 'portrait' || mode === 'small');
+  const handle = showMap && !atPoint && vertical;
+  const dragHandle = showMap && atPoint && vertical && !!fit && hi > lo;
 
   return (
-    <div className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
+    <div ref={areaRef} className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
       {showMap && (
         <motion.div className="absolute z-0" initial={false} animate={box.map} transition={transition}>
           <Suspense fallback={<div className="w-full h-full bg-slate-100 animate-pulse" />}>
@@ -122,16 +181,42 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
         </motion.div>
       )}
       <motion.div className={`absolute z-10 bg-nokael-bg overflow-hidden ${shape}`} initial={false} animate={sheetBox} transition={transition}>
-        <div ref={sheetRef} className="track-sheet-scroll h-full overflow-y-auto overscroll-contain px-4 pt-2 space-y-4">
-          {handle && <div className="mx-auto w-10 h-1 rounded-full bg-slate-300" aria-hidden />}
-          {atPoint ? <AtPointSheet v={v} d={d} token={token} p={p} route={route} /> : <EnrouteSheet v={v} d={d} token={token} p={p} route={route} />}
-          <Collapsible title="Trip details" icon={<MapPin className="w-4 h-4 text-nokael-accent" />}>
-            <TripTimeline v={v} />
-            {!v.multi && v.party === 'recipient' && v.showOtpCard && !atPoint && <OwnCodeRow v={v} d={d} amber bare />}
-            <CustodyTimeline job={job} compact />
-          </Collapsible>
-          <TopBar v={v} d={d} hideLive />
-        </div>
+        {atPoint ? (
+          // The code screen never scrolls: it is sized to fit.
+          <div className="h-full overflow-hidden">
+            <AtPointPanel ref={panelRef} v={v} d={d} token={token} p={p} route={route} compact={compact} />
+            {dragHandle && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Drag to make the map bigger or smaller"
+                tabIndex={0}
+                className="absolute bottom-0 inset-x-0 h-7 flex items-center justify-center cursor-row-resize touch-none select-none"
+                onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { y: e.clientY, h: sheetH }; setDragging(true); }}
+                onPointerMove={e => { if (drag.current) setSplit(clampH(drag.current.h + e.clientY - drag.current.y)); }}
+                onPointerUp={() => { drag.current = null; setDragging(false); }}
+                onPointerCancel={() => { drag.current = null; setDragging(false); }}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setSplit(clampH(sheetH - 32)); }
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setSplit(clampH(sheetH + 32)); }
+                }}
+              >
+                <span className="w-12 h-1.5 rounded-full bg-slate-400" />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div ref={sheetRef} className="track-sheet-scroll h-full overflow-y-auto overscroll-contain px-4 pt-2 space-y-4">
+            {handle && <div className="mx-auto w-10 h-1 rounded-full bg-slate-300" aria-hidden />}
+            <EnrouteSheet v={v} d={d} token={token} p={p} route={route} />
+            <Collapsible title="Trip details" icon={<MapPin className="w-4 h-4 text-nokael-accent" />}>
+              <TripTimeline v={v} />
+              {!v.multi && v.party === 'recipient' && v.showOtpCard && <OwnCodeRow v={v} d={d} amber bare />}
+              <CustodyTimeline job={job} compact />
+            </Collapsible>
+            <TopBar v={v} d={d} hideLive />
+          </div>
+        )}
       </motion.div>
     </div>
   );
@@ -182,34 +267,6 @@ function EnrouteSheet({ v, d, token, p, route }: SheetProps) {
       {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
       <SharePin v={v} d={d} token={token} />
       <PolicyLine v={v} />
-      <NotifyButton v={v} d={d} />
-    </>
-  );
-}
-
-function AtPointSheet({ v, d, p, route }: SheetProps) {
-  const { job } = v;
-  const title = p.arrived
-    ? 'Driver is here'
-    : route.minutes != null && !v.locationStale ? `Driver is ${route.minutes} min away` : 'Driver is nearby';
-  const sub = p.arrived ? 'Give this code at handover.' : 'Get your code ready.';
-  const activeKey = p.leg === 'drop' ? 'delivery' : p.key;
-  const note = v.multi ? v.stops.find(s => s.id === p.stopId)?.item_note : null;
-  return (
-    <>
-      <Title title={title} sub={v.party === 'booker' ? (p.arrived ? 'Give the code below at handover.' : 'The code below will be needed.') : sub} />
-      {v.party === 'booker'
-        ? <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} activeKey={activeKey} />
-        : <CodeCard v={v} d={d} />}
-      {v.waitingNow && <WaitTimer wait={v.waitingNow} readyHint={v.waitingNow.leg === 'pickup' && v.party === 'sender' && !job.sender_ready_at} />}
-      <ReadyButton v={v} d={d} />
-      <QuotedNote text={note || (job.item_type ? `${job.item_type} · ${job.urgency}` : null)} />
-      <Card className="space-y-4">
-        <DriverRow v={v} />
-        <CallButtons v={v} />
-      </Card>
-      <StepTracker v={v} p={p} />
-      {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
       <NotifyButton v={v} d={d} />
     </>
   );

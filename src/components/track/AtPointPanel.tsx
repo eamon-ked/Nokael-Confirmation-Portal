@@ -7,7 +7,7 @@ import { CheckCircle2, Copy, Eye, EyeOff, Headphones, Key, MessageSquare, Phone 
 import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
 import type { LiveRoute } from '@/src/lib/route';
 import type { ScreenProps } from './common';
-import { codeHelp } from './common';
+import { CallButtons, codeHelp } from './common';
 import type { PhaseInfo } from './phase';
 import { tel, wa } from './helpers';
 import { WaitTimer } from './parts';
@@ -67,26 +67,7 @@ const AtPointPanel = forwardRef<HTMLDivElement, Props>(function AtPointPanel({ v
       {/* No "My package is ready" hint here: that button isn't on the code screen. */}
       {v.waitingNow && <WaitTimer compact wait={v.waitingNow} />}
 
-      <div className="grid grid-cols-2 gap-2">
-        {phone ? (
-          <a href={tel(phone)} className="pill-primary !h-12 !text-[14px]">
-            <Phone className="w-4.5 h-4.5" /> Call {v.driverFirst || 'driver'}
-          </a>
-        ) : (
-          <a href={tel(orgDispatchNumber())} className="pill-primary !h-12 !text-[14px]">
-            <Headphones className="w-4.5 h-4.5" /> Call dispatch
-          </a>
-        )}
-        {phone ? (
-          <a href={tel(orgDispatchNumber())} className="pill-outline track-liquid-inner !h-12 !text-[14px]">
-            <Headphones className="w-4.5 h-4.5" /> Call dispatch
-          </a>
-        ) : (
-          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline track-liquid-inner !h-12 !text-[14px]">
-            <MessageSquare className="w-4.5 h-4.5" /> WhatsApp
-          </a>
-        )}
-      </div>
+      <CallButtons v={v} glass />
     </div>
   );
 });

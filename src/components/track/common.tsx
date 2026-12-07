@@ -1,6 +1,7 @@
 // Building blocks shared by the Booked, Live and Delivered screens. The
 // wording and the rules for when each shows are TrackPage.tsx's, unchanged.
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell, BellRing, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Headphones, Hourglass, Key, Loader2,
   MessageSquare, PackageCheck, Phone, Quote, X,
@@ -49,8 +50,9 @@ export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
  * guess whether "WhatsApp" means the driver or the office. The driver's phone
  * only once tracking is open (as before).
  */
-export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void }) {
-  const phone = v.isActive && v.live ? v.driver?.phone : null;
+export function ContactSheet({ v, onClose, only }: { v: TrackView; onClose: () => void; only?: 'driver' | 'dispatch' }) {
+  const livePhone = v.isActive && v.live ? v.driver?.phone : null;
+  const phone = only === 'dispatch' ? null : livePhone;
   const name = v.driverFirst || 'the driver';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -59,7 +61,9 @@ export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void
   }, [onClose]);
   const row = 'flex items-center gap-3 w-full min-h-[56px] px-4 rounded-2xl bg-white border border-nokael-border text-left no-underline active:scale-[0.99] transition-transform';
   const icon = (dark: boolean) => `w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${dark ? 'bg-nokael-primary text-white' : 'bg-nokael-accent-light text-nokael-accent'}`;
-  return (
+  // Rendered at page level: the glass panels around the buttons (backdrop-filter)
+  // would otherwise trap a fixed overlay inside them.
+  return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end sm:items-center justify-center bg-black/45 animate-[fadeIn_.2s_ease-out]" onClick={onClose}>
       <div
         role="dialog" aria-modal="true" aria-labelledby="contact-title"
@@ -67,7 +71,9 @@ export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <p id="contact-title" className="text-lg font-bold text-nokael-primary">Get in touch</p>
+          <p id="contact-title" className="text-lg font-bold text-nokael-primary">
+            {only === 'driver' ? `Contact ${v.driverFirst || 'your driver'}` : only === 'dispatch' ? `Contact ${orgBrand()} dispatch` : 'Get in touch'}
+          </p>
           <button onClick={onClose} aria-label="Close" className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-nokael-text-muted hover:bg-slate-100">
             <X className="w-5 h-5" />
           </button>
@@ -87,7 +93,7 @@ export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void
           </div>
         )}
 
-        <div className="space-y-2">
+        {only !== 'driver' && <div className="space-y-2">
           <p className="info-label">{orgBrand()} dispatch · 24/7</p>
           <a href={tel(orgDispatchNumber())} className={row}>
             <span className={icon(!phone)}><Headphones className="w-5 h-5" /></span>
@@ -97,31 +103,43 @@ export function ContactSheet({ v, onClose }: { v: TrackView; onClose: () => void
             <span className={icon(false)}><MessageSquare className="w-5 h-5" /></span>
             <span><b className="block text-[15px] text-nokael-primary">WhatsApp dispatch</b><span className="text-[12px] text-nokael-text-muted">Message the {orgBrand()} team</span></span>
           </a>
-        </div>
+        </div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-/** One black button for the call most people want, and one that opens every option. */
-export function CallButtons({ v }: { v: TrackView }) {
-  const [open, setOpen] = useState(false);
+/**
+ * Two buttons, one per person: the driver and dispatch. Each opens Call or
+ * WhatsApp for that person, because many clients message rather than call.
+ * Before tracking opens (no driver phone yet) it is dispatch only.
+ */
+export function CallButtons({ v, glass }: { v: TrackView; glass?: boolean }) {
+  const [open, setOpen] = useState<'driver' | 'dispatch' | null>(null);
   const phone = v.isActive && v.live ? v.driver?.phone : null;
+  const outline = `pill-outline !h-12 !text-[14px] ${glass ? 'track-liquid-inner' : ''}`;
   return (
     <div className="grid grid-cols-2 gap-2">
       {phone ? (
-        <a href={tel(phone)} className="pill-primary !h-12 !text-[14px]">
-          <Phone className="w-4.5 h-4.5" /> Call {v.driverFirst || 'driver'}
-        </a>
+        <button type="button" onClick={() => setOpen('driver')} className="pill-primary !h-12 !text-[14px]" aria-haspopup="dialog">
+          <Phone className="w-4.5 h-4.5" /> Contact {v.driverFirst || 'driver'}
+        </button>
       ) : (
         <a href={tel(orgDispatchNumber())} className="pill-primary !h-12 !text-[14px]">
           <Headphones className="w-4.5 h-4.5" /> Call dispatch
         </a>
       )}
-      <button type="button" onClick={() => setOpen(true)} className="pill-outline !h-12 !text-[14px]">
-        <MessageSquare className="w-4.5 h-4.5" /> Other options
-      </button>
-      {open && <ContactSheet v={v} onClose={() => setOpen(false)} />}
+      {phone ? (
+        <button type="button" onClick={() => setOpen('dispatch')} className={outline} aria-haspopup="dialog">
+          <Headphones className="w-4.5 h-4.5" /> Contact dispatch
+        </button>
+      ) : (
+        <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className={outline}>
+          <MessageSquare className="w-4.5 h-4.5" /> WhatsApp
+        </a>
+      )}
+      {open && <ContactSheet v={v} only={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

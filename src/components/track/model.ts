@@ -84,7 +84,8 @@ export function buildView(job: Job, driver: DriverContact | null, party: Party, 
     hasDriverPos: live && job.driver_lat != null && job.driver_lng != null,
     locationStale: job.driver_updated_at ? Date.now() - new Date(job.driver_updated_at).getTime() > STALE_LOCATION_MS : true,
     vehicle,
-    driverFirst: driver?.full_name?.trim().split(/\s+/)[0] || null,
+    // First name, capitalised ("eamon" → "Eamon") for buttons and headings.
+    driverFirst: ((n?: string) => (n ? n.charAt(0).toUpperCase() + n.slice(1) : null))(driver?.full_name?.trim().split(/\s+/)[0]),
     waitingNow: isActive ? openWaitOf(job) : null,
     policy: policyLine(job.waiting_policy),
   };

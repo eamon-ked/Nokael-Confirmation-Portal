@@ -215,6 +215,12 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
   // On the code screen the panel covers the top of the map: keep the map's
   // buttons and the fitted view below it.
   const insetTop = atPoint && vertical && fit && showMap ? sheetH + 8 : 0;
+  // Directions only for the person who meets the driver at this point (the
+  // sender isn't sent to the drop-off).
+  const stopSeq = p.stopId ? v.stops.find(s => s.id === p.stopId)?.seq : null;
+  const directions = p.hasCode && p.target
+    ? { label: `Directions to ${stopSeq ? `stop ${stopSeq}` : p.leg === 'pickup' ? 'pickup' : 'drop-off'}`, to: p.target }
+    : null;
 
   return (
     <div ref={areaRef} className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
@@ -223,6 +229,7 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
           <Suspense fallback={<div className="w-full h-full bg-slate-100 animate-pulse" />}>
             <DriverMap
               job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0} insetTop={insetTop}
+              directions={directions}
               controls={!atPoint && (
                 <button
                   type="button"

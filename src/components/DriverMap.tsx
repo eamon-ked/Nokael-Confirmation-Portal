@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { LocateFixed, Route } from 'lucide-react';
+import { LocateFixed, Navigation, Route } from 'lucide-react';
 import { Job, isStopJob } from '../types';
 import { locateOnRoute, nextStop, pathMeters, useLiveRoute, type LatLng, type LiveRoute } from '../lib/route';
 import { metersBetween, validPoint } from './track/phase';
@@ -27,6 +27,14 @@ const driverIcon = L.divIcon({
   iconSize: [44, 44],
   iconAnchor: [22, 22],
 });
+
+/** Directions from wherever the client is now to `to`, by car, in their phone's maps app. */
+function directionsUrl(to: LatLng): string {
+  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
+  return apple
+    ? `https://maps.apple.com/?daddr=${to[0]},${to[1]}&dirflg=d`
+    : `https://www.google.com/maps/dir/?api=1&destination=${to[0]},${to[1]}&travelmode=driving`;
+}
 
 /** Compass bearing from a to b, in degrees. */
 function bearing(a: LatLng, b: LatLng): number {
@@ -216,13 +224,18 @@ interface DriverMapProps {
   className?: string;
   /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
   padLeft?: number;
+  /**
+   * A "Directions to …" button: turn-by-turn from the client's own location to
+   * their handover point (Apple Maps on iPhone/iPad, Google Maps elsewhere).
+   */
+  directions?: { label: string; to: LatLng } | null;
   /** Pixels at the top covered by a floating panel (the code screen): buttons and fit go below it. */
   insetTop?: number;
   /** More round buttons under the re-centre button (the tracking page's Call button). */
   controls?: ReactNode;
 }
 
-export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, insetTop = 0, controls }: DriverMapProps) {
+export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, insetTop = 0, controls, directions }: DriverMapProps) {
   const standalone = !given;
   const own = useLiveRoute(standalone ? job : null, standalone ? validPoint(job.driver_lat, job.driver_lng) : null, job.driver_updated_at);
   const route = given ?? own;
@@ -304,7 +317,17 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
           {route.stop?.seq ? `At stop ${route.stop.seq}` : route.stop?.kind === 'delivery' ? 'Arriving' : 'At pickup'} in {route.minutes} min
         </span>
       )}
-      {driver && (
+      {directions ? (
+        <a
+          href={directionsUrl(directions.to)}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ top: insetTop + 12 }}
+          className="absolute left-3 z-[1000] transition-[top] duration-300 h-11 pl-3 pr-4 gap-1.5 rounded-full bg-white/95 shadow-md border border-nokael-border text-[13px] font-semibold text-nokael-accent no-underline inline-flex items-center"
+        >
+          <Navigation className="w-4 h-4" /> {directions.label}
+        </a>
+      ) : standalone && driver && (
         <a
           href={`https://www.google.com/maps/search/?api=1&query=${driver[0]},${driver[1]}`}
           target="_blank"

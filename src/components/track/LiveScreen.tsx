@@ -197,12 +197,13 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
     // Same layout in pixels, so the slide and the drag share one unit.
     const pct = (b: Box): Box => ({ ...b, top: px(areaH * parseFloat(b.top) / 100), height: px(areaH * parseFloat(b.height) / 100) });
     box = atPoint && fit
-      ? { sheet: { top: '0px', left: '0%', width: '100%', height: px(sheetH) }, map: { top: px(sheetH - 24), left: '0%', width: '100%', height: px(areaH - sheetH + 24) } }
+      // The map runs full height behind the glass code panel (8 px margin round the panel).
+      ? { sheet: { top: '0px', left: '0%', width: '100%', height: px(sheetH + 8) }, map: { top: '0px', left: '0%', width: '100%', height: px(areaH) } }
       : headH
         ? { sheet: { top: px(areaH - enSheetH), left: '0%', width: '100%', height: px(enSheetH) }, map: { top: '0px', left: '0%', width: '100%', height: px(collapsed ? areaH : areaH - enSheetH + 24) } }
         : { sheet: pct(box.sheet), map: pct(box.map) };
   } else if (mode === 'wide' && atPoint && fit) {
-    box = { ...box, sheet: { ...box.sheet, height: px(Math.min(fit.full, areaH - 32)) } };
+    box = { ...box, sheet: { ...box.sheet, height: px(Math.min(fit.full + 16, areaH - 32)) } };
   }
   const sheetBox = showMap ? box.sheet : mode === 'wide' ? box.sheet : full;
   const shape = mode === 'wide' ? 'rounded-3xl shadow-2xl'
@@ -211,6 +212,9 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
     : atPoint ? 'rounded-b-3xl shadow-[0_8px_30px_rgba(15,23,42,0.12)]' : 'rounded-t-3xl shadow-[0_-8px_30px_rgba(15,23,42,0.08)]';
   const handle = showMap && !atPoint && vertical;
   const dragHandle = showMap && atPoint && vertical && !!fit && hi > lo;
+  // On the code screen the panel covers the top of the map: keep the map's
+  // buttons and the fitted view below it.
+  const insetTop = atPoint && vertical && fit && showMap ? sheetH + 8 : 0;
 
   return (
     <div ref={areaRef} className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
@@ -218,7 +222,7 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
         <motion.div className="absolute z-0" initial={false} animate={box.map} transition={transition}>
           <Suspense fallback={<div className="w-full h-full bg-slate-100 animate-pulse" />}>
             <DriverMap
-              job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0}
+              job={job} route={route} target={p.target} padLeft={mode === 'wide' ? (atPoint ? 496 : 436) : 0} insetTop={insetTop}
               controls={!atPoint && (
                 <button
                   type="button"
@@ -235,14 +239,15 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
       )}
       <div ref={safeRef} className="absolute invisible h-[env(safe-area-inset-bottom)] w-px" aria-hidden />
       <motion.div
-        className={`absolute z-10 overflow-hidden transition-colors duration-300 ${collapsed
-          ? 'track-glass rounded-t-3xl'
-          : `bg-nokael-bg ${shape}`}`}
+        className={`absolute z-10 overflow-hidden transition-colors duration-300 ${atPoint
+          ? '' // the glass card inside carries the look
+          : collapsed ? 'track-liquid rounded-t-3xl' : `bg-nokael-bg ${shape}`}`}
         initial={false} animate={sheetBox} transition={transition}
       >
         {atPoint ? (
           // The code screen never scrolls: it is sized to fit.
-          <div className="h-full overflow-hidden">
+          <div className={`h-full ${mode === 'landscape' ? '' : 'px-2 pt-2'} ${mode === 'wide' ? 'pb-2' : ''}`}>
+           <div className={`track-liquid relative h-full overflow-hidden ${mode === 'landscape' ? '' : 'rounded-[28px]'}`}>
             <AtPointPanel ref={panelRef} v={v} d={d} token={token} p={p} route={route} compact={compact} />
             {dragHandle && (
               <div
@@ -260,9 +265,10 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSplit(clampH(sheetH + 32)); }
                 }}
               >
-                <span className="w-12 h-1.5 rounded-full bg-slate-400" />
+                <span className="w-12 h-1.5 rounded-full bg-slate-500/50" />
               </div>
             )}
+           </div>
           </div>
         ) : (
           <div className="h-full flex flex-col">

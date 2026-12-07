@@ -30,9 +30,17 @@ export function waitClock(w: TrackWait, now: number) {
   // The charge goes up when the whole minutes pass free + k·block (k = blocks charged so far).
   const blocks = Math.ceil(Math.max(0, v.minutes - w.free_min) / block);
   const nextAt = (w.free_min + blocks * block + 1) * 60;
+  const state = v.early ? 'early' as const : sec < free ? 'free' as const : blocks === 0 ? 'grace' as const : 'charged' as const;
+  // What the ring shows: the share left of the stretch that is running out now.
+  const ring = state === 'early' ? 1
+    : state === 'free' ? 1 - sec / free
+    : state === 'grace' ? (nextAt - sec) / 60
+    : (nextAt - sec) / (block * 60);
   return {
+    ring: Math.min(1, Math.max(0, ring)),
+    startsIn: mmss(-sec),
     v,
-    state: v.early ? 'early' as const : sec < free ? 'free' as const : blocks === 0 ? 'grace' as const : 'charged' as const,
+    state,
     freeLeft: mmss(free - sec),
     freeDone: Math.min(1, Math.max(0, sec / free)),
     nextIn: mmss(nextAt - sec),
@@ -51,69 +59,62 @@ function useSecond() {
   return now;
 }
 
+/** An orange ring that empties as the time runs out. */
+function Ring({ left, size, strong }: { left: number; size: number; strong: boolean }) {
+  const r = size / 2 - 4;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0 -rotate-90" aria-hidden>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(249,115,22,.18)" strokeWidth="5" />
+      <circle
+        cx={size / 2} cy={size / 2} r={r} fill="none" stroke={strong ? '#C2410C' : '#F97316'} strokeWidth="5" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - left)} style={{ transition: 'stroke-dashoffset 1s linear' }}
+      />
+    </svg>
+  );
+}
+
 /**
- * Live waiting clock once the driver is at a point. `compact` is the code
- * screen's version (no help line, same numbers).
+ * Live waiting clock once the driver is at a point: an orange countdown from
+ * the first second, because waiting can lead to a charge. It always counts to
+ * the next money moment (end of the free minutes, then each next charge) and
+ * says what happens at zero. `compact` is the code screen's version.
  */
 export function WaitTimer({ wait, readyHint, compact }: { wait: TrackWait; readyHint?: boolean; compact?: boolean }) {
   const now = useSecond();
   const c = waitClock(wait, now);
-  const amber = c.state === 'grace' || c.state === 'charged';
-  const warn = c.state === 'free' && c.freeDone >= 0.8;
+  const charging = c.state === 'grace' || c.state === 'charged';
+  const caption = c.state === 'early' ? 'Free waiting starts in'
+    : c.state === 'free' ? 'Free waiting time left'
+    : c.state === 'grace' ? 'Free time is over'
+    : `Waiting charge so far: ${c.charge}`;
+  const big = c.state === 'early' ? c.startsIn : c.state === 'free' ? c.freeLeft : c.nextIn;
+  const line = c.state === 'early'
+    ? <>The driver arrived early. Your {wait.free_min} free minutes start at {formatClock(wait.clock_start)}{readyHint ? ', or when you tap "My package is ready"' : ''}. Then <b>{c.rate}</b>.</>
+    : c.state === 'free'
+      ? <>The driver is waiting for you. When this reaches 0:00, waiting costs <b>{c.rate}</b>.</>
+      : c.state === 'grace'
+        ? <><b>{c.amount}</b> is added when this reaches 0:00, unless the handover is done.</>
+        : <>Another <b>{c.amount}</b> is added when this reaches 0:00, unless the handover is done.</>;
   return (
-    <div className={`rounded-2xl ${compact ? 'px-3 py-2.5' : 'px-4 py-3'} ${amber ? 'bg-amber-50 border border-amber-200' : 'bg-white border border-nokael-border'}`} role="timer" aria-live="off">
-      {c.state === 'early' ? (
-        <>
-          <p className="flex items-center gap-2 text-[15px] font-bold text-nokael-primary">
-            <Hourglass className="w-4.5 h-4.5 shrink-0 text-nokael-accent" /> Driver arrived early
+    <div
+      className={`track-wait ${charging ? 'track-wait--charging' : ''} rounded-2xl ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}
+      role="timer"
+      aria-label={`${caption}: ${big}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="relative shrink-0">
+          <Ring left={c.ring} size={compact ? 48 : 54} strong={charging} />
+          <Hourglass className={`absolute inset-0 m-auto w-5 h-5 ${charging ? 'text-orange-700' : 'text-orange-500'}`} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className={`text-[11.5px] font-bold uppercase tracking-[0.05em] ${charging ? 'text-orange-800' : 'text-orange-600'}`}>{caption}</p>
+          <p className={`font-mono tabular-nums font-bold leading-none mt-0.5 ${compact ? 'text-[30px]' : 'text-[34px]'} ${charging ? 'text-orange-700' : 'text-orange-500'}`}>
+            {big}
           </p>
-          <p className="text-[13px] text-nokael-text-muted mt-0.5">
-            Your {wait.free_min} free minutes start at {formatClock(wait.clock_start)}
-            {readyHint ? ', or when you tap "My package is ready"' : ''}. Then {c.rate}.
-          </p>
-        </>
-      ) : c.state === 'free' ? (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-[14px] font-semibold text-nokael-primary">
-              <Hourglass className={`w-4.5 h-4.5 shrink-0 ${warn ? 'text-amber-600' : 'text-nokael-accent'}`} /> Free waiting time
-            </p>
-            <p className={`font-mono tabular-nums text-[22px] font-bold leading-none ${warn ? 'text-amber-700' : 'text-nokael-primary'}`}>
-              {c.freeLeft}<span className="font-sans text-[12px] font-semibold text-nokael-text-muted"> left</span>
-            </p>
-          </div>
-          <div className="mt-2 h-1.5 rounded-full bg-slate-200 overflow-hidden" aria-hidden>
-            <div className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${warn ? 'bg-amber-500' : 'bg-nokael-accent'}`} style={{ width: `${c.freeDone * 100}%` }} />
-          </div>
-          <p className="text-[12.5px] text-nokael-text-muted mt-1.5">
-            The driver is waiting. After {wait.free_min} free minutes, waiting costs <b className="text-nokael-primary">{c.rate}</b>.
-          </p>
-        </>
-      ) : c.state === 'grace' ? (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-[14px] font-bold text-amber-800">
-              <Hourglass className="w-4.5 h-4.5 shrink-0 text-amber-600" /> Free time is over
-            </p>
-            <p className="font-mono tabular-nums text-[22px] font-bold leading-none text-amber-800">{c.nextIn}</p>
-          </div>
-          <p className="text-[12.5px] text-amber-900 mt-1.5">
-            <b>{c.amount}</b> will be added in {c.nextIn} unless the handover is done. Then {c.rate}.
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-[14px] font-bold text-amber-800">
-              <Hourglass className="w-4.5 h-4.5 shrink-0 text-amber-600" /> Waiting charge so far
-            </p>
-            <p className="tabular-nums text-[22px] font-bold leading-none text-amber-800">{c.charge}</p>
-          </div>
-          <p className="text-[12.5px] text-amber-900 mt-1.5">
-            Driver waiting {c.v.minutes} min. Another <b>{c.amount}</b> in <span className="font-mono tabular-nums">{c.nextIn}</span> unless the handover is done.
-          </p>
-        </>
-      )}
+        </div>
+      </div>
+      <p className={`text-[12.5px] leading-snug mt-2 ${charging ? 'text-orange-950' : 'text-nokael-primary/80'}`}>{line}</p>
     </div>
   );
 }

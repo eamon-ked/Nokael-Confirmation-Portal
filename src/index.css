@@ -182,3 +182,28 @@ html.track-locked, html.track-locked body { overflow: hidden; overscroll-behavio
   border-bottom: 11px solid var(--color-nokael-accent);
   filter: drop-shadow(0 1px 1px rgba(255,255,255,.9));
 }
+
+/* Waiting countdown: orange from the first second (it can lead to a charge). */
+.track-wait { background: rgba(255, 247, 237, 0.85); border: 1px solid rgba(251, 146, 60, 0.45); }
+.track-wait--charging { background: rgba(255, 237, 213, 0.92); border-color: rgba(234, 88, 12, 0.55); }
+
+/* Liquid Glass (Apple style): frosted, a touch see-through, bright edge. */
+.track-liquid {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.48));
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 12px 40px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.3);
+}
+/* Clear glass inside it: the code and secondary buttons stay easy to read. */
+.track-liquid-inner {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .track-liquid { background: rgba(255, 255, 255, 0.95); }
+}

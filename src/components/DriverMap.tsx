@@ -142,8 +142,8 @@ function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
  * the re-centre button turns it back on. Leaflet doesn't notice its box
  * changing size (the map slides between screens), so a ResizeObserver tells it.
  */
-function FollowView({ points, driver, view, followKey, recenter, padLeft, following, setFollowing }: {
-  points: LatLng[]; driver: LatLng | null; view: 'route' | 'driver'; followKey: string; recenter: number; padLeft: number;
+function FollowView({ points, driver, view, followKey, recenter, padLeft, padTop, following, setFollowing }: {
+  points: LatLng[]; driver: LatLng | null; view: 'route' | 'driver'; followKey: string; recenter: number; padLeft: number; padTop: number;
   following: boolean; setFollowing: (f: boolean) => void;
 }) {
   const driverRef = useRef(driver);
@@ -155,6 +155,8 @@ function FollowView({ points, driver, view, followKey, recenter, padLeft, follow
   pointsRef.current = points;
   const padRef = useRef(padLeft);
   padRef.current = padLeft;
+  const padTopRef = useRef(padTop);
+  padTopRef.current = padTop;
   const followRef = useRef(following);
   followRef.current = following;
   const moving = useRef(false); // our own view changes, not the client's
@@ -167,7 +169,7 @@ function FollowView({ points, driver, view, followKey, recenter, padLeft, follow
     const opts = { animate, duration: 0.8 };
     // One point (the driver close up, or a lone pin) fits at street level; the panel offset still applies.
     map.fitBounds(L.latLngBounds(pts), {
-      ...opts, paddingTopLeft: [48 + padRef.current, 64], paddingBottomRight: [64, 48], maxZoom: 17,
+      ...opts, paddingTopLeft: [48 + padRef.current, 64 + padTopRef.current], paddingBottomRight: [64, 48], maxZoom: 17,
     });
     // Leaflet ends a view change with moveend; animated or not, we are done by then.
     map.once('moveend', () => { setTimeout(() => { moving.current = false; }, 50); });
@@ -196,7 +198,7 @@ function FollowView({ points, driver, view, followKey, recenter, padLeft, follow
   }, [map]);
 
   // Each new fix, route or target while following; the re-centre button always.
-  useEffect(() => { if (following) fit.current(true); }, [followKey, padLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (following) fit.current(true); }, [followKey, padLeft, padTop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (recenter) fit.current(true); }, [recenter, view]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
@@ -214,11 +216,13 @@ interface DriverMapProps {
   className?: string;
   /** Pixels on the left covered by a floating panel (desktop): fit the route beside it. */
   padLeft?: number;
+  /** Pixels at the top covered by a floating panel (the code screen): buttons and fit go below it. */
+  insetTop?: number;
   /** More round buttons under the re-centre button (the tracking page's Call button). */
   controls?: ReactNode;
 }
 
-export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, controls }: DriverMapProps) {
+export default function DriverMap({ job, route: given, target: givenTarget, className = '', padLeft = 0, insetTop = 0, controls }: DriverMapProps) {
   const standalone = !given;
   const own = useLiveRoute(standalone ? job : null, standalone ? validPoint(job.driver_lat, job.driver_lng) : null, job.driver_updated_at);
   const route = given ?? own;
@@ -279,10 +283,10 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         ))}
         {driver && <DriverMarker to={driver} road={route.coords} />}
 
-        <FollowView points={points} driver={driver} view={view} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
+        <FollowView points={points} driver={driver} view={view} followKey={followKey} recenter={recenter} padLeft={padLeft} padTop={insetTop} following={following} setFollowing={setFollowing} />
       </MapContainer>
 
-      <div ref={btnRef} className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
+      <div ref={btnRef} className="absolute right-3 z-[1000] flex flex-col gap-2 transition-[top] duration-300" style={{ top: insetTop + 12 }}>
         <button
           type="button"
           onClick={() => { setView(driver ? nextView : 'route'); setFollowing(true); setRecenter(n => n + 1); }}
@@ -305,7 +309,8 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
           href={`https://www.google.com/maps/search/?api=1&query=${driver[0]},${driver[1]}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="absolute top-3 left-3 z-[1000] h-11 px-4 rounded-full bg-white/95 shadow-md border border-nokael-border text-[12px] font-semibold text-nokael-accent no-underline inline-flex items-center"
+          style={{ top: insetTop + 12 }}
+          className="absolute left-3 z-[1000] transition-[top] duration-300 h-11 px-4 rounded-full bg-white/95 shadow-md border border-nokael-border text-[12px] font-semibold text-nokael-accent no-underline inline-flex items-center"
         >
           Open in Maps
         </a>

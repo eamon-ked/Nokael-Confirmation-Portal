@@ -42,20 +42,20 @@ const AtPointPanel = forwardRef<HTMLDivElement, Props>(function AtPointPanel({ v
         <p className={`at-help text-[14px] text-nokael-text-muted mt-0.5 ${hide}`}>{sub}</p>
       </div>
 
-      <section className="rounded-3xl bg-nokael-accent-light p-3.5 space-y-2.5">
+      <section className="rounded-3xl bg-white/40 border border-white/70 p-3.5 space-y-2.5">
         <p className="flex items-center gap-2 text-[12px] font-semibold text-nokael-accent uppercase tracking-[0.06em]">
           <Key className="w-4 h-4" /> {label}
         </p>
         <div className="flex items-stretch gap-2">
-          <div className="track-code flex-1 min-w-0 h-[68px] rounded-2xl bg-white flex items-center justify-center font-mono font-bold text-nokael-primary whitespace-nowrap select-text">
+          <div className="track-code track-liquid-inner flex-1 min-w-0 h-[68px] rounded-2xl flex items-center justify-center font-mono font-bold text-nokael-primary whitespace-nowrap select-text">
             {code ? (shown ? code : '••••') : '—'}
           </div>
           {code && (
             <div className="flex flex-col gap-1.5">
-              <button onClick={() => setShown(s => !s)} className="h-[33px] w-11 rounded-xl border border-nokael-border bg-white flex items-center justify-center text-nokael-primary" aria-label={shown ? 'Hide code' : 'Show code'}>
+              <button onClick={() => setShown(s => !s)} className="track-liquid-inner h-[33px] w-11 rounded-xl flex items-center justify-center text-nokael-primary" aria-label={shown ? 'Hide code' : 'Show code'}>
                 {shown ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
               </button>
-              <button onClick={() => d.copy(code, 'otp')} className="h-[33px] w-11 rounded-xl border border-nokael-border bg-white flex items-center justify-center text-nokael-primary" aria-label="Copy code">
+              <button onClick={() => d.copy(code, 'otp')} className="track-liquid-inner h-[33px] w-11 rounded-xl flex items-center justify-center text-nokael-primary" aria-label="Copy code">
                 {d.copied === 'otp' ? <CheckCircle2 className="w-4.5 h-4.5 text-nokael-success" /> : <Copy className="w-4.5 h-4.5" />}
               </button>
             </div>
@@ -78,11 +78,11 @@ const AtPointPanel = forwardRef<HTMLDivElement, Props>(function AtPointPanel({ v
           </a>
         )}
         {phone ? (
-          <a href={tel(orgDispatchNumber())} className="pill-outline !h-12 !text-[14px]">
+          <a href={tel(orgDispatchNumber())} className="pill-outline track-liquid-inner !h-12 !text-[14px]">
             <Headphones className="w-4.5 h-4.5" /> Call dispatch
           </a>
         ) : (
-          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline !h-12 !text-[14px]">
+          <a href={wa(orgDispatchNumber(), v.dispatchMsg)} target="_blank" rel="noopener noreferrer" className="pill-outline track-liquid-inner !h-12 !text-[14px]">
             <MessageSquare className="w-4.5 h-4.5" /> WhatsApp
           </a>
         )}

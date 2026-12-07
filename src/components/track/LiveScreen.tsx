@@ -4,7 +4,7 @@
 // map is never remounted and the route is never looked up again for the swap.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { CheckCircle2, KeyRound, MapPin, Package, Phone } from 'lucide-react';
+import { CheckCircle2, KeyRound, MapPin, Phone } from 'lucide-react';
 import { useLiveRoute, type LatLng, type LiveRoute } from '@/src/lib/route';
 import { orgTimeZone } from '@/src/lib/org';
 import { windowFit } from '@/src/lib/utils';
@@ -14,7 +14,6 @@ import {
   ReadyButton, SharePin, TripTimeline, type ScreenProps,
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
-import StepTracker from './StepTracker';
 import TopBar from './TopBar';
 import AtPointPanel from './AtPointPanel';
 import type { PhaseInfo } from './phase';
@@ -319,7 +318,7 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
               <EnrouteHead v={v} p={p} route={route} glass={collapsed} stripRef={stripRef} />
             </div>
             <div ref={sheetRef} className={`track-sheet-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 space-y-4 ${collapsed ? 'hidden' : ''}`}>
-            <EnrouteSheet v={v} d={d} token={token} p={p} route={route} />
+            <EnrouteSheet v={v} d={d} token={token} p={p} route={route} onExpand={vertical && showMap ? () => setEnH(enStops[2]) : undefined} />
             <Collapsible title="Trip details" icon={<MapPin className="w-4 h-4 text-nokael-accent" />}>
               <TripTimeline v={v} />
               {!v.multi && v.party === 'recipient' && v.showOtpCard && <OwnCodeRow v={v} d={d} amber bare />}
@@ -335,32 +334,15 @@ export default function LiveScreen({ v, d, token, p, fakeRoute }: ScreenProps & 
   );
 }
 
-type SheetProps = ScreenProps & { p: PhaseInfo; route: LiveRoute };
+type SheetProps = ScreenProps & { p: PhaseInfo; route: LiveRoute; onExpand?: () => void };
 
-function Title({ title, sub, live }: { title: string; sub: string; live?: boolean }) {
-  return (
-    <div className="flex items-start justify-between gap-3 pt-1">
-      <div className="min-w-0">
-        <h1 className="text-[24px] font-bold tracking-[-0.02em] text-nokael-primary leading-tight">{title}</h1>
-        {sub && <p className="text-[14px] text-nokael-text-muted mt-0.5">{sub}</p>}
-      </div>
-      {live && (
-        <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-nokael-success bg-nokael-success/10 px-2.5 py-1 rounded-full shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-nokael-success animate-pulse" /> Live
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Always visible, even with the sheet pulled down: what is happening and how far away. */
 function EnrouteHead({ v, p, route, glass, stripRef }: {
   v: TrackView2; p: PhaseInfo; route: LiveRoute; glass: boolean; stripRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const { job } = v;
   return (
     <>
-      {!glass && <Title title={v.title} sub={v.sub} live={v.isActive && v.live} />}
+      {/* Just the essentials up top (distance · time · ETA) so the driver card fits below. */}
       <div ref={stripRef}>
         {v.waitingNow
           ? <WaitTimer wait={v.waitingNow} readyHint={v.waitingNow.leg === 'pickup' && v.party === 'sender' && !job.sender_ready_at} />
@@ -370,14 +352,13 @@ function EnrouteHead({ v, p, route, glass, stripRef }: {
   );
 }
 
-function EnrouteSheet({ v, d, token, p }: SheetProps) {
+function EnrouteSheet({ v, d, token, p, onExpand }: SheetProps) {
   const { job } = v;
   const recipientEarly = !v.multi && v.party === 'recipient';
   return (
     <>
-      <StepTracker v={v} p={p} />
       <Card className="space-y-4">
-        <DriverRow v={v} />
+        <DriverRow v={v} onOpen={onExpand} />
         <CallButtons v={v} />
       </Card>
       <CodeUsedNote v={v} />
@@ -400,16 +381,8 @@ function EnrouteSheet({ v, d, token, p }: SheetProps) {
 
 /** distance · minutes · arrival, with a progress arrow, on-time / late, and a weak-signal fallback. */
 function StatStrip({ v, p, route, glass }: { v: TrackView2; p: PhaseInfo; route: LiveRoute; glass?: boolean }) {
-  const box = glass ? 'px-1' : 'rounded-2xl bg-white border border-nokael-border px-4';
+  const box = 'px-1';
   const { job } = v;
-  const [gaveUp, setGaveUp] = useState(false);
-  const waiting = route.minutes == null && !route.stop?.arrived;
-  useEffect(() => {
-    setGaveUp(false);
-    if (!waiting) return;
-    const t = setTimeout(() => setGaveUp(true), 10000);
-    return () => clearTimeout(t);
-  }, [waiting, p.key]);
 
   if (route.stop?.arrived || p.arrived) {
     return (
@@ -425,32 +398,21 @@ function StatStrip({ v, p, route, glass }: { v: TrackView2; p: PhaseInfo; route:
     ? v.curStop ? [v.curStop.window_start, v.curStop.window_end] : [null, null]
     : v.collected ? [job.delivery_window_start, job.delivery_window_end] : [job.pickup_window_start, job.pickup_window_end];
   const fit = known ? windowFit(route.arriveAt!, win[0], win[1]) : null;
-  const progress = known && route.remainingM != null && route.legTotalM
-    ? Math.min(1, Math.max(0, 1 - route.remainingM / route.legTotalM)) : null;
-  const where = v.multi && route.stop?.seq ? `At stop ${route.stop.seq}` : p.leg === 'drop' || route.stop?.kind === 'delivery' ? 'Arrival' : 'At pickup';
-  const dash = !known && (stale || gaveUp || !waiting);
+  const where = v.multi && route.stop?.seq ? `ETA stop ${route.stop.seq}` : p.leg === 'drop' || route.stop?.kind === 'delivery' ? 'ETA' : 'ETA pickup';
 
   return (
-    <div className={`${box} ${glass ? 'pt-1 pb-0' : 'pt-3 pb-3'} space-y-3`}>
+    <div className={`${box} pt-1 space-y-1`}>
       <div className="stat-strip">
         <div><p className={known ? '' : 'text-slate-300'}>{known && route.remainingM != null ? km(route.remainingM) : '—'}<small> km</small></p><span>Distance</span></div>
         <div><p className={known ? '' : 'text-slate-300'}>{known ? route.minutes : '—'}<small> min</small></p><span>Time</span></div>
-        <div><p className={known ? '' : 'text-slate-300'}>{known ? clock(route.arriveAt!) : '—'}</p><span>{where}</span></div>
+        <div>
+          <p className={known ? (fit?.late ? 'text-amber-600' : '') : 'text-slate-300'}>{known ? clock(route.arriveAt!) : '—'}</p>
+          <span>{where}</span>
+        </div>
       </div>
-      <div className="relative h-1 rounded-full bg-slate-200" aria-hidden>
-        <div className="absolute inset-y-0 left-0 rounded-full bg-nokael-accent transition-[width] duration-700" style={{ width: `${(progress ?? 0) * 100}%` }} />
-        <Package className="absolute -top-2 w-5 h-5 p-0.5 rounded-full bg-white text-nokael-accent transition-[left] duration-700" style={{ left: `calc(${(progress ?? 0) * 100}% - 10px)` }} />
-      </div>
-      <p className={`text-[12px] ${stale ? 'text-amber-600' : 'text-nokael-text-muted'}`}>
-        {stale
-          ? `Last location ${job.driver_updated_at ? timeAgo(job.driver_updated_at) : 'unknown'}, signal may be weak.`
-          : known
-            ? <>
-                {fit && <b className={fit.late ? 'text-amber-600' : 'text-nokael-success'}>{fit.late ? `About ${fit.minutes} min late` : 'On time'} · </b>}
-                Location updated {timeAgo(job.driver_updated_at)}
-              </>
-            : dash ? 'Route not available right now. The map shows where the driver is.' : 'Working out the route…'}
-      </p>
+      {stale && (
+        <p className="text-[12px] text-amber-600">Last location {job.driver_updated_at ? timeAgo(job.driver_updated_at) : 'unknown'}, signal may be weak.</p>
+      )}
     </div>
   );
 }

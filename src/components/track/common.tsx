@@ -1,6 +1,6 @@
 // Building blocks shared by the Booked, Live and Delivered screens. The
 // wording and the rules for when each shows are TrackPage.tsx's, unchanged.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Bell, BellRing, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Headphones, Hourglass, Key, Loader2,
@@ -32,8 +32,16 @@ const titleCase = (n: string) => n.trim().split(/\s+/).map(w => w.charAt(0).toUp
  * who the driver is and the car to look out for, with the plate shown large so
  * the client can match it to the car that arrives.
  */
-export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
+/** `onOpen`: the live sheet grows to its tall position so the whole card shows. */
+export function DriverRow({ v, right, onOpen }: { v: TrackView; right?: ReactNode; onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  // Opened inside the sheet: scroll the sheet so the whole card is in view.
+  useEffect(() => {
+    if (!open) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => detailsRef.current?.parentElement?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }));
+  }, [open]);
   if (!v.job.driver_id) {
     return <p className="text-sm text-nokael-text-muted">A driver hasn't been assigned yet. Dispatch can help with any questions.</p>;
   }
@@ -48,7 +56,7 @@ export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
     <div>
       <button
         type="button"
-        onClick={() => setOpen(o => !o)}
+        onClick={() => { if (!open) onOpen?.(); setOpen(o => !o); }}
         aria-expanded={open}
         aria-label={`${name}, ${open ? 'hide' : 'show'} driver and car details`}
         className="w-full flex items-center gap-3 text-left min-h-[48px]"
@@ -66,7 +74,7 @@ export function DriverRow({ v, right }: { v: TrackView; right?: ReactNode }) {
         <ChevronDown className={`w-5 h-5 shrink-0 text-nokael-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open && (
-        <div className="mt-3 pt-3 border-t border-nokael-border space-y-3 animate-[fadeIn_.2s_ease-out]">
+        <div ref={detailsRef} className="mt-3 pt-3 border-t border-nokael-border space-y-3 animate-[fadeIn_.2s_ease-out]">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-nokael-success">
             <CheckCircle2 className="w-4 h-4" /> Verified {orgBrand()} driver
           </p>

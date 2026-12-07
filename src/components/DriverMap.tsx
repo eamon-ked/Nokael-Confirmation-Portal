@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { LocateFixed } from 'lucide-react';
+import { LocateFixed, Route } from 'lucide-react';
 import { Job, isStopJob } from '../types';
 import { locateOnRoute, nextStop, pathMeters, useLiveRoute, type LatLng, type LiveRoute } from '../lib/route';
 import { metersBetween, validPoint } from './track/phase';
@@ -134,16 +134,22 @@ function splitTail(coords: LatLng[]): [LatLng[], LatLng[]] {
 }
 
 /**
- * Follow mode, like a navigation app: while following, every new fix keeps
- * the driver and their destination in view (zooming in as they get close).
+ * Follow mode, like a navigation app. Two views: 'route' keeps the driver and
+ * their destination in view (zooming in as they get close); 'driver' stays
+ * close in on the driver, centred, as they move. The location button switches
+ * between them.
  * Panning or zooming by hand stops following, so the client can look around;
  * the re-centre button turns it back on. Leaflet doesn't notice its box
  * changing size (the map slides between screens), so a ResizeObserver tells it.
  */
-function FollowView({ points, followKey, recenter, padLeft, following, setFollowing }: {
-  points: LatLng[]; followKey: string; recenter: number; padLeft: number;
+function FollowView({ points, driver, view, followKey, recenter, padLeft, following, setFollowing }: {
+  points: LatLng[]; driver: LatLng | null; view: 'route' | 'driver'; followKey: string; recenter: number; padLeft: number;
   following: boolean; setFollowing: (f: boolean) => void;
 }) {
+  const driverRef = useRef(driver);
+  driverRef.current = driver;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const map = useMap();
   const pointsRef = useRef(points);
   pointsRef.current = points;
@@ -154,12 +160,15 @@ function FollowView({ points, followKey, recenter, padLeft, following, setFollow
   const moving = useRef(false); // our own view changes, not the client's
   const fit = useRef((_animate: boolean) => {});
   fit.current = (animate: boolean) => {
-    const pts = pointsRef.current;
+    const close = viewRef.current === 'driver' && driverRef.current;
+    const pts = close ? [driverRef.current!] : pointsRef.current;
     if (!pts.length) return;
     moving.current = true;
     const opts = { animate, duration: 0.8 };
-    if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 16), opts);
-    else map.fitBounds(L.latLngBounds(pts), { ...opts, paddingTopLeft: [48 + padRef.current, 64], paddingBottomRight: [64, 48], maxZoom: 17 });
+    // One point (the driver close up, or a lone pin) fits at street level; the panel offset still applies.
+    map.fitBounds(L.latLngBounds(pts), {
+      ...opts, paddingTopLeft: [48 + padRef.current, 64], paddingBottomRight: [64, 48], maxZoom: 17,
+    });
     // Leaflet ends a view change with moveend; animated or not, we are done by then.
     map.once('moveend', () => { setTimeout(() => { moving.current = false; }, 50); });
     if (!animate) setTimeout(() => { moving.current = false; }, 100);
@@ -188,7 +197,7 @@ function FollowView({ points, followKey, recenter, padLeft, following, setFollow
 
   // Each new fix, route or target while following; the re-centre button always.
   useEffect(() => { if (following) fit.current(true); }, [followKey, padLeft]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (recenter) fit.current(true); }, [recenter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (recenter) fit.current(true); }, [recenter, view]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -218,6 +227,9 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
   const [mapboxFailed, setMapboxFailed] = useState(false);
   const [recenter, setRecenter] = useState(0);
   const [following, setFollowing] = useState(true);
+  // What the location button does next: first tap close in on the driver, next tap the whole route.
+  const [view, setView] = useState<'route' | 'driver'>('route');
+  const nextView: 'route' | 'driver' = following && view === 'driver' ? 'route' : 'driver';
   const btnRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (btnRef.current) L.DomEvent.disableClickPropagation(btnRef.current); }, []);
 
@@ -267,19 +279,19 @@ export default function DriverMap({ job, route: given, target: givenTarget, clas
         ))}
         {driver && <DriverMarker to={driver} road={route.coords} />}
 
-        <FollowView points={points} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
+        <FollowView points={points} driver={driver} view={view} followKey={followKey} recenter={recenter} padLeft={padLeft} following={following} setFollowing={setFollowing} />
       </MapContainer>
 
       <div ref={btnRef} className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
         <button
           type="button"
-          onClick={() => { setFollowing(true); setRecenter(n => n + 1); }}
-          aria-label={following ? 'Re-centre map' : 'Follow the driver again'}
-          aria-pressed={following}
+          onClick={() => { setView(driver ? nextView : 'route'); setFollowing(true); setRecenter(n => n + 1); }}
+          aria-label={nextView === 'driver' && driver ? 'Zoom in on the driver' : 'Show the whole route'}
+          title={nextView === 'driver' && driver ? 'Zoom in on the driver' : 'Show the whole route'}
           className={`w-11 h-11 rounded-full shadow-md border flex items-center justify-center active:scale-95 ${
             following ? 'bg-white border-nokael-border text-nokael-accent' : 'bg-nokael-accent border-nokael-accent text-white'}`}
         >
-          <LocateFixed className="w-5 h-5" />
+          {nextView === 'driver' || !driver ? <LocateFixed className="w-5 h-5" /> : <Route className="w-5 h-5" />}
         </button>
         {controls}
       </div>

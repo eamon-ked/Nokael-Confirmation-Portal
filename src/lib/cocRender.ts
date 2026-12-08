@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { useArabic, type ArabicFonts } from './pdfArabic';
 
 // ==========================================
 // Chain of Custody certificate — renderer
@@ -180,6 +181,8 @@ export interface CocContext {
   logo?: { dataUrl: string; width: number; height: number } | null;
   /** "Send with us" line above the footer (see cocPromo); omitted when null. */
   promo?: CocPromo | null;
+  /** Arabic font (see pdfArabic.ts), loaded when the job has Arabic in it. */
+  arabic?: ArabicFonts | null;
 }
 
 export interface CocPromo {
@@ -285,7 +288,7 @@ const duration = (mins: number) =>
  */
 export function renderCocPdf(job: CocJobData, driver: DriverContact | null, pod: PodFix[], ctx: CocContext): jsPDF {
   const tpl = ctx.template;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const doc = useArabic(new jsPDF({ unit: 'mm', format: 'a4' }), ctx.arabic);
   const ink = '#0f172a';
   const body = '#334155';
   const muted = '#64748b';

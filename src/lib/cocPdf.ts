@@ -2,6 +2,7 @@ import { Job } from '@/src/types';
 import { formatUAETime } from '@/src/lib/utils';
 import { orgBrand, orgTimeZone, orgCocTemplate, orgLogoUrl, orgIsNokael, orgDispatchNumber } from './org';
 import { renderCocPdf, normalizeCocTemplate, loadLogo, cocFileName, cocPromo, type DriverContact, type PodFix } from './cocRender';
+import { arabicFontsFor } from './pdfArabic';
 
 export type { DriverContact, PodFix } from './cocRender';
 
@@ -23,6 +24,7 @@ export async function downloadCocPdf(job: Job, driver: DriverContact | null, pod
     template,
     logo: template.show_logo ? await loadLogo(orgLogoUrl()) : null,
     promo: cocPromo(brand, orgIsNokael() ? 'nokael.com' : null, orgDispatchNumber()),
+    arabic: await arabicFontsFor(job, driver),
   });
   doc.save(cocFileName(brand, job.job_ref));
 }

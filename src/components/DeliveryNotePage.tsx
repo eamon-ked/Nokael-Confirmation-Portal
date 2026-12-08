@@ -83,6 +83,7 @@ export default function DeliveryNotePage() {
 
   const pages = notePageCount(data);
   const items = data.note?.items || [];
+  const fromBooking = items.length === 1 && !!items[0].default;
   const receiver = data.party === 'receiver';
   const print = async () => {
     setPrinting(true);
@@ -112,7 +113,7 @@ export default function DeliveryNotePage() {
                 <p className="info-label">Delivery note &amp; acknowledgement of receipt</p>
                 <h1 className="text-xl font-bold text-nokael-primary">Job {data.job.job_ref}</h1>
                 <p className="text-[13px] text-nokael-text-muted">
-                  {items.length ? `${items.length} document${items.length === 1 ? '' : 's'} listed` : 'No documents listed: the note prints blank lines to fill in by hand'}
+                  {fromBooking ? 'Documents as described at booking. List each document to replace this line' : items.length ? `${items.length} document${items.length === 1 ? '' : 's'} listed` : 'No documents listed: the note prints blank lines to fill in by hand'}
                   {data.printed_at ? ` · Printed ${formatUAETime(data.printed_at)}` : ' · Not printed yet'}
                 </p>
               </div>
@@ -137,7 +138,7 @@ export default function DeliveryNotePage() {
               {data.editable && !editing ? (
                 <button onClick={() => setEditing(true)}
                   className="w-full h-12 rounded-xl border border-nokael-border bg-white font-semibold text-nokael-primary flex items-center justify-center gap-2">
-                  <Pencil className="w-4 h-4" /> {items.length ? 'Edit documents list' : 'List the documents'}
+                  <Pencil className="w-4 h-4" /> {items.length && !fromBooking ? 'Edit documents list' : 'List the documents'}
                 </button>
               ) : null}
             </div>

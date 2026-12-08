@@ -87,10 +87,10 @@ export async function verifyNote(code: string): Promise<NoteCheck | null> {
 /** Normalises typed codes: "abcd efgh-jk" → "ABCDEFGHJK". */
 export const normNoteCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-// ---------- dev mocks (?mock=1, ?mock=multi, ?mock=long, ?mock=empty, ?mock=locked, ?mock=receiver) ----------
+// ---------- dev mocks (?mock=1, ?mock=multi, ?mock=long, ?mock=empty, ?mock=locked, ?mock=receiver, ?mock=booking) ----------
 function mockNote(): NoteResult {
   const kind = new URLSearchParams(window.location.search).get('mock') || '1';
-  const items: NoteItem[] = kind === 'empty' ? [] : Array.from({ length: kind === 'long' ? 15 : 5 }, (_, i) => ({
+  const items: NoteItem[] = kind === 'booking' ? [{ description: 'legal document -Contractual', original: true, copies: 1, pages: 0, stop_seq: null, default: true }] : kind === 'empty' ? [] : Array.from({ length: kind === 'long' ? 15 : 5 }, (_, i) => ({
     description: ['Share Purchase Agreement (signed)', 'Power of Attorney, notarised', 'Board resolution', 'عقد إيجار موقّع', 'Court filing bundle, Case 1182/2026'][i % 5] + (i >= 5 ? ` (${i + 1})` : ''),
     original: i % 3 !== 2,
     copies: i % 4 === 0 ? 2 : 1,

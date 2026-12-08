@@ -25,6 +25,7 @@ export default function NoteCard({ v, token }: { v: TrackView; token: string }) 
 
   if (!allowed || !note || note.job.status !== 'pending') return null;
   const n = note.note?.items?.length || 0;
+  const fromBooking = n === 1 && !!note.note.items[0].default;
   const qs = new URLSearchParams(window.location.search).has('mock') ? '?mock=1' : '';
   return (
     <Card className="space-y-3">
@@ -35,7 +36,7 @@ export default function NoteCard({ v, token }: { v: TrackView; token: string }) 
         <div className="min-w-0">
           <p className="font-semibold text-nokael-primary">Delivery note</p>
           <p className="text-[13px] text-nokael-text-muted">
-            {n ? `${n} document${n === 1 ? '' : 's'} listed` : 'No documents listed yet'}
+            {fromBooking ? 'Documents as described at booking' : n ? `${n} document${n === 1 ? '' : 's'} listed` : 'No documents listed yet'}
             {note.printed_at ? ` · Printed ${formatUAETime(note.printed_at)}` : ' · Not printed yet'}
           </p>
         </div>

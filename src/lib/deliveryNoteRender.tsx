@@ -24,6 +24,8 @@ export interface NoteItem {
   stop_seq: number | null;
   /** Number in the full list, when the server sent only part of it (receiver links). */
   no?: number;
+  /** Not saved: the one row a Documents job prints while nobody has listed anything (the booking's words). */
+  default?: boolean;
 }
 
 export interface NoteBody {
@@ -92,6 +94,12 @@ export interface NoteContext {
 export const FIRST_PAGE_ROWS = 10;
 export const NEXT_PAGE_ROWS = 32;
 export const BLANK_ROWS = 8;
+/** Handwriting lines under the booking's one default row. */
+export const DEFAULT_ROW_BLANKS = 4;
+
+/** Empty lines to print: 8 for an empty list, 4 under the booking's default row, else none. */
+export const blankRows = (items: { item: NoteItem }[]) =>
+  items.length === 0 ? BLANK_ROWS : items.length === 1 && items[0].item.default ? DEFAULT_ROW_BLANKS : 0;
 export const MAX_ITEMS = 30;
 
 /** "ABCDEFGHJK" → "ABCD-EFGH-JK" */
@@ -235,10 +243,10 @@ function Header({ d, ctx, copy, page, pages, compact }: {
   );
 }
 
-function Table({ rows, startBlank, showTotal, all }: {
-  rows: { no: number; item: NoteItem }[]; startBlank: boolean; showTotal: boolean; all: { no: number; item: NoteItem }[];
+function Table({ rows, blanks, showTotal, all }: {
+  rows: { no: number; item: NoteItem }[]; blanks: number; showTotal: boolean; all: { no: number; item: NoteItem }[];
 }) {
-  const blanks = startBlank ? BLANK_ROWS : 0;
+  const lastNo = rows.length ? rows[rows.length - 1].no : 0;
   const totalPages = all.reduce((n, x) => n + x.item.pages * x.item.copies, 0);
   const totalCopies = all.reduce((n, x) => n + x.item.copies, 0);
   return (
@@ -264,7 +272,7 @@ function Table({ rows, startBlank, showTotal, all }: {
           </tr>
         ))}
         {Array.from({ length: blanks }, (_, i) => (
-          <tr key={`b${i}`} className="dn-blank"><td>{i + 1}</td><td /><td /><td /><td /></tr>
+          <tr key={`b${i}`} className="dn-blank"><td>{lastNo + i + 1}</td><td /><td /><td /><td /></tr>
         ))}
       </tbody>
       {showTotal && all.length > 0 ? (
@@ -380,7 +388,7 @@ export function NotePages({ data, ctx }: { data: NoteData; ctx: NoteContext }) {
             ) : (
               <div className="dn-cont"><L en="Schedule of documents (continued)" ar="قائمة المستندات (تابع)" /></div>
             )}
-            <Table rows={rows} startBlank={copy.items.length === 0} showTotal={pi === pages.length - 1} all={copy.items} />
+            <Table rows={rows} blanks={blankRows(copy.items)} showTotal={pi === pages.length - 1} all={copy.items} />
             {pi < pages.length - 1 ? <div className="dn-more">Continued on the next page · يتبع في الصفحة التالية</div> : null}
             {n.notes && pi === 0 ? <div className="dn-notes" dir="auto"><b>Notes:</b> {n.notes}</div> : null}
             {pi === 0 ? <Signatures d={data} /> : <div className="dn-spacer" />}

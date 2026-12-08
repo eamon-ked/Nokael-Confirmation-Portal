@@ -79,6 +79,46 @@ export interface NoteData {
   };
   stops?: NoteStop[] | null;
   driver?: { full_name: string | null; vehicle_plate: string | null } | null;
+  /** The company's public profile; settings.delivery_note is the template (Settings → Documents). */
+  org?: { name?: string; branding?: { display_name?: string; logo_url?: string } | null; settings?: { timezone?: string; delivery_note?: unknown } | null } | null;
+}
+
+// ---------- template (organizations.settings.delivery_note) ----------
+/** Parts of the note a company can switch off. Missing = on. */
+export interface NoteTemplate {
+  /** Arabic under the English labels. */
+  arabic: boolean;
+  /** Your reference / Matter no. / Envelope no. / Sealed line. */
+  references: boolean;
+  /** Original / Copy, Copies and Pages columns. */
+  copy_columns: boolean;
+  /** Empty numbered lines for writing documents in by hand. */
+  blank_lines: boolean;
+  /** Assigned driver's name and plate under the parties. */
+  driver_name: boolean;
+  /** "Released by sender" signature box. */
+  sender_sign: boolean;
+  /** Receiver's job title line. */
+  job_title: boolean;
+  /** Received intact / with remarks / refused tick boxes. */
+  outcome_ticks: boolean;
+  /** Company stamp box. */
+  stamp: boolean;
+}
+
+export const DEFAULT_NOTE_TEMPLATE: NoteTemplate = {
+  arabic: true, references: true, copy_columns: true, blank_lines: true, driver_name: true,
+  sender_sign: true, job_title: true, outcome_ticks: true, stamp: true,
+};
+
+export const NOTE_TEMPLATE_KEYS = Object.keys(DEFAULT_NOTE_TEMPLATE) as (keyof NoteTemplate)[];
+
+/** Saved template (any shape, possibly partial) → complete. */
+export function normalizeNoteTemplate(raw: unknown): NoteTemplate {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out = { ...DEFAULT_NOTE_TEMPLATE };
+  for (const k of NOTE_TEMPLATE_KEYS) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
+  return out;
 }
 
 export interface NoteContext {
@@ -98,8 +138,8 @@ export const BLANK_ROWS = 8;
 export const DEFAULT_ROW_BLANKS = 4;
 
 /** Empty lines to print: 8 for an empty list, 4 under the booking's default row, else none. */
-export const blankRows = (items: { item: NoteItem }[]) =>
-  items.length === 0 ? BLANK_ROWS : items.length === 1 && items[0].item.default ? DEFAULT_ROW_BLANKS : 0;
+export const blankRows = (items: { item: NoteItem }[], t: NoteTemplate = DEFAULT_NOTE_TEMPLATE) =>
+  !t.blank_lines && items.length > 0 ? 0 : items.length === 0 ? BLANK_ROWS : items.length === 1 && items[0].item.default ? DEFAULT_ROW_BLANKS : 0;
 export const MAX_ITEMS = 30;
 
 /** "ABCDEFGHJK" → "ABCD-EFGH-JK" */
@@ -209,8 +249,8 @@ function PartyBox({ en, ar, p }: { en: string; ar: string; p: NoteParty }) {
   );
 }
 
-function Header({ d, ctx, copy, page, pages, compact }: {
-  d: NoteData; ctx: NoteContext; copy: NoteCopy; page: number; pages: number; compact?: boolean;
+function Header({ d, ctx, copy, page, pages, compact, t }: {
+  d: NoteData; ctx: NoteContext; copy: NoteCopy; page: number; pages: number; compact?: boolean; t: NoteTemplate;
 }) {
   const url = `${ctx.verifyBase.replace(/\/$/, '')}/v/${d.note_code}`;
   return (
@@ -221,7 +261,7 @@ function Header({ d, ctx, copy, page, pages, compact }: {
           <div>
             <div className="dn-brand-name">{ctx.brand}</div>
             <div className="dn-title">Delivery Note &amp; Acknowledgement of Receipt</div>
-            <div className="dn-title-ar" lang="ar" dir="rtl">إشعار تسليم وإقرار استلام</div>
+            {t.arabic ? <div className="dn-title-ar" lang="ar" dir="rtl">إشعار تسليم وإقرار استلام</div> : null}
           </div>
         </div>
         <div className="dn-qr">
@@ -232,8 +272,8 @@ function Header({ d, ctx, copy, page, pages, compact }: {
       <div className={`dn-band${copy.kind === 'return' ? ' dn-band-return' : ''}`}>
         <span className="dn-band-copy">
           {copy.kind === 'receiver'
-            ? <>RECEIVER’S COPY · <span lang="ar" dir="rtl">نسخة المستلم</span></>
-            : <>RETURN COPY: SIGN AND RETURN · <span lang="ar" dir="rtl">نسخة الإرجاع: توقيع وإعادة</span></>}
+            ? <>RECEIVER’S COPY{t.arabic ? <> · <span lang="ar" dir="rtl">نسخة المستلم</span></> : null}</>
+            : <>RETURN COPY: SIGN AND RETURN{t.arabic ? <> · <span lang="ar" dir="rtl">نسخة الإرجاع: توقيع وإعادة</span></> : null}</>}
           {copy.dropNo ? ` · Drop-off ${copy.dropNo} of ${copy.dropCount}` : ''}
         </span>
         <span>{d.job.job_ref || ''}</span>
@@ -243,22 +283,24 @@ function Header({ d, ctx, copy, page, pages, compact }: {
   );
 }
 
-function Table({ rows, blanks, showTotal, all }: {
-  rows: { no: number; item: NoteItem }[]; blanks: number; showTotal: boolean; all: { no: number; item: NoteItem }[];
+function Table({ rows, blanks, showTotal, all, cols }: {
+  rows: { no: number; item: NoteItem }[]; blanks: number; showTotal: boolean; all: { no: number; item: NoteItem }[]; cols: boolean;
 }) {
   const lastNo = rows.length ? rows[rows.length - 1].no : 0;
   const totalPages = all.reduce((n, x) => n + x.item.pages * x.item.copies, 0);
   const totalCopies = all.reduce((n, x) => n + x.item.copies, 0);
   return (
     <table className="dn-table">
-      <colgroup><col style={{ width: '9mm' }} /><col /><col style={{ width: '24mm' }} /><col style={{ width: '17mm' }} /><col style={{ width: '17mm' }} /></colgroup>
+      <colgroup><col style={{ width: '9mm' }} /><col />{cols ? <><col style={{ width: '24mm' }} /><col style={{ width: '17mm' }} /><col style={{ width: '17mm' }} /></> : null}</colgroup>
       <thead>
         <tr>
           <th><L en="No." ar="رقم" /></th>
           <th className="dn-left"><L en="Document description" ar="وصف المستند" /></th>
-          <th><L en="Original / Copy" ar="أصل / نسخة" /></th>
-          <th><L en="Copies" ar="النسخ" /></th>
-          <th><L en="Pages" ar="الصفحات" /></th>
+          {cols ? <>
+            <th><L en="Original / Copy" ar="أصل / نسخة" /></th>
+            <th><L en="Copies" ar="النسخ" /></th>
+            <th><L en="Pages" ar="الصفحات" /></th>
+          </> : null}
         </tr>
       </thead>
       <tbody>
@@ -266,13 +308,15 @@ function Table({ rows, blanks, showTotal, all }: {
           <tr key={no}>
             <td>{no}</td>
             <td className="dn-left dn-desc" dir="auto">{item.description}</td>
-            <td>{item.original ? 'Original' : 'Copy'}</td>
-            <td>{item.copies}</td>
-            <td>{item.pages > 0 ? item.pages : ''}</td>
+            {cols ? <>
+              <td>{item.original ? 'Original' : 'Copy'}</td>
+              <td>{item.copies}</td>
+              <td>{item.pages > 0 ? item.pages : ''}</td>
+            </> : null}
           </tr>
         ))}
         {Array.from({ length: blanks }, (_, i) => (
-          <tr key={`b${i}`} className="dn-blank"><td>{lastNo + i + 1}</td><td /><td /><td /><td /></tr>
+          <tr key={`b${i}`} className="dn-blank"><td>{lastNo + i + 1}</td><td />{cols ? <><td /><td /><td /></> : null}</tr>
         ))}
       </tbody>
       {showTotal && all.length > 0 ? (
@@ -280,9 +324,11 @@ function Table({ rows, blanks, showTotal, all }: {
           <tr>
             <td />
             <td className="dn-left">Total: {all.length} document{all.length === 1 ? '' : 's'}</td>
-            <td />
-            <td>{totalCopies}</td>
-            <td>{totalPages > 0 ? totalPages : ''}</td>
+            {cols ? <>
+              <td />
+              <td>{totalCopies}</td>
+              <td>{totalPages > 0 ? totalPages : ''}</td>
+            </> : null}
           </tr>
         </tfoot>
       ) : null}
@@ -290,48 +336,44 @@ function Table({ rows, blanks, showTotal, all }: {
   );
 }
 
-function Signatures({ d }: { d: NoteData }) {
-  const driver = d.driver?.full_name
-    ? `Assigned: ${d.driver.full_name}${d.driver.vehicle_plate ? ` · ${d.driver.vehicle_plate}` : ''}`
-    : 'Driver: write name';
+function Signatures({ t }: { t: NoteTemplate }) {
+  const recv = t.sender_sign ? '2' : '1';
   return (
     <>
-      <div className="dn-sign-row">
+      {t.sender_sign ? (
         <div className="dn-sign">
           <div className="dn-sign-h"><L en="1. Released by sender" ar="١. سُلّم من المرسل" /></div>
-          <Line en="Name" ar="الاسم" />
-          <Line en="Signature" ar="التوقيع" />
-          <Line en="Date & time" ar="التاريخ والوقت" />
+          <div className="dn-sign-cols">
+            <Line en="Name" ar="الاسم" />
+            <Line en="Signature" ar="التوقيع" />
+            <Line en="Date & time" ar="التاريخ والوقت" />
+          </div>
         </div>
-        <div className="dn-sign">
-          <div className="dn-sign-h"><L en="2. Collected by driver" ar="٢. استلمه السائق" /><span className="dn-assigned">{driver}</span></div>
-          <Line en="Name" ar="الاسم" />
-          <Line en="Signature" ar="التوقيع" />
-          <Line en="Time" ar="الوقت" />
-        </div>
-      </div>
+      ) : null}
       <div className="dn-recv">
-        <div className="dn-sign-h"><L en="3. Received by" ar="٣. استلمه" /></div>
+        <div className="dn-sign-h"><L en={`${recv}. Received by`} ar={recv === '2' ? '٢. استلمه' : '١. استلمه'} /></div>
         <div className="dn-recv-body">
           <div className="dn-recv-lines">
             <Line en="Printed name" ar="الاسم" />
-            <Line en="Job title" ar="المسمى الوظيفي" />
+            {t.job_title ? <Line en="Job title" ar="المسمى الوظيفي" /> : null}
             <Line en="Signature" ar="التوقيع" />
             <Line en="Date & time" ar="التاريخ والوقت" />
-            <div className="dn-ticks">
-              <div><Box /> <L en="Received sealed and intact" ar="استُلم مختوماً وسليماً" /></div>
-              <div className="dn-tick-line"><Box /> <L en="Received with remarks" ar="استُلم مع ملاحظات" /><span className="dn-fill" /></div>
-              <div className="dn-tick-line"><Box /> <L en="Refused / not delivered. Reason" ar="رُفض / لم يُسلّم. السبب" /><span className="dn-fill" /></div>
-            </div>
+            {t.outcome_ticks ? (
+              <div className="dn-ticks">
+                <div><Box /> <L en="Received sealed and intact" ar="استُلم مختوماً وسليماً" /></div>
+                <div className="dn-tick-line"><Box /> <L en="Received with remarks" ar="استُلم مع ملاحظات" /><span className="dn-fill" /></div>
+                <div className="dn-tick-line"><Box /> <L en="Refused / not delivered. Reason" ar="رُفض / لم يُسلّم. السبب" /><span className="dn-fill" /></div>
+              </div>
+            ) : null}
           </div>
-          <div className="dn-stamp"><L en="Company stamp" ar="ختم الشركة" /></div>
+          {t.stamp ? <div className="dn-stamp"><L en="Company stamp" ar="ختم الشركة" /></div> : null}
         </div>
       </div>
     </>
   );
 }
 
-function Footer({ d, ctx }: { d: NoteData; ctx: NoteContext }) {
+function Footer({ d, ctx, t }: { d: NoteData; ctx: NoteContext; t: NoteTemplate }) {
   const host = ctx.verifyBase.replace(/^https?:\/\//, '').replace(/\/$/, '');
   return (
     <div className="dn-foot">
@@ -339,9 +381,11 @@ function Footer({ d, ctx }: { d: NoteData; ctx: NoteContext }) {
         Digital chain of custody: scan the QR code or enter code <b>{formatNoteCode(d.note_code)}</b> at <b>{host}/v</b>.
         Each handover is code-verified with time and GPS.
       </div>
-      <div className="dn-foot-ar" lang="ar" dir="rtl">
-        سجل التسليم الرقمي: امسح رمز QR أو أدخل الرمز في الموقع. كل تسليم موثّق برمز وبالوقت والموقع.
-      </div>
+      {t.arabic ? (
+        <div className="dn-foot-ar" lang="ar" dir="rtl">
+          سجل التسليم الرقمي: امسح رمز QR أو أدخل الرمز في الموقع. كل تسليم موثّق برمز وبالوقت والموقع.
+        </div>
+      ) : null}
       <div className="dn-foot-meta">
         Printed {fmt(ctx.printedAt, ctx.timeZone)}
         {d.note?.updated_at ? ` · List last changed ${fmt(d.note.updated_at, ctx.timeZone)}` : ''}
@@ -360,39 +404,43 @@ export function NotePages({ data, ctx }: { data: NoteData; ctx: NoteContext }) {
   };
   const when = pickupWhen(data, ctx.timeZone);
   const n = data.note || { items: [] };
+  const t = normalizeNoteTemplate(data.org?.settings?.delivery_note);
+  const driver = t.driver_name && data.driver?.full_name
+    ? `${data.driver.full_name}${data.driver.vehicle_plate ? ` · ${data.driver.vehicle_plate}` : ''}`
+    : '';
 
   return (
-    <div className="dn-print">
+    <div className={`dn-print${t.arabic ? '' : ' dn-no-ar'}`}>
       <style>{NOTE_CSS}</style>
       {copies.map((copy, ci) => {
         const pages = paginate(copy.items);
         return pages.map((rows, pi) => (
           <section className="dn-page" key={`${ci}-${pi}`}>
-            <Header d={data} ctx={ctx} copy={copy} page={pi + 1} pages={pages.length} compact={pi > 0} />
+            <Header d={data} ctx={ctx} copy={copy} page={pi + 1} pages={pages.length} compact={pi > 0} t={t} />
             {pi === 0 ? (
               <>
                 <div className="dn-parties">
                   <PartyBox en="From (sender)" ar="من (المرسل)" p={from} />
                   <PartyBox en="To (receiver)" ar="إلى (المستلم)" p={copy.to} />
                 </div>
-                <div className="dn-refs">
+                {t.references ? <div className="dn-refs">
                   <Line en="Your reference" ar="مرجعكم" value={data.job.client_reference || ''} grow />
                   <Line en="Matter no." ar="رقم القضية / الملف" value={n.matter_ref || ''} grow />
                   <Line en="Envelope / seal no." ar="رقم الظرف / الختم" value={n.envelope_no || ''} grow />
                   <div className="dn-line dn-sealed"><Box checked={!!n.sealed} /> <L en="Sealed" ar="مختوم" /></div>
-                </div>
+                </div> : null}
                 <div className="dn-meta">
-                  Booked {fmt(data.job.created_at, ctx.timeZone, false)}{when ? ` · Pickup ${when}` : ''}
+                  Booked {fmt(data.job.created_at, ctx.timeZone, false)}{when ? ` · Pickup ${when}` : ''}{driver ? ` · Driver ${driver}` : ''}
                 </div>
               </>
             ) : (
               <div className="dn-cont"><L en="Schedule of documents (continued)" ar="قائمة المستندات (تابع)" /></div>
             )}
-            <Table rows={rows} blanks={blankRows(copy.items)} showTotal={pi === pages.length - 1} all={copy.items} />
-            {pi < pages.length - 1 ? <div className="dn-more">Continued on the next page · يتبع في الصفحة التالية</div> : null}
+            <Table rows={rows} blanks={blankRows(copy.items, t)} showTotal={pi === pages.length - 1} all={copy.items} cols={t.copy_columns} />
+            {pi < pages.length - 1 ? <div className="dn-more">Continued on the next page{t.arabic ? ' · يتبع في الصفحة التالية' : ''}</div> : null}
             {n.notes && pi === 0 ? <div className="dn-notes" dir="auto"><b>Notes:</b> {n.notes}</div> : null}
-            {pi === 0 ? <Signatures d={data} /> : <div className="dn-spacer" />}
-            <Footer d={data} ctx={ctx} />
+            {pi === 0 ? <Signatures t={t} /> : <div className="dn-spacer" />}
+            <Footer d={data} ctx={ctx} t={t} />
           </section>
         ));
       })}
@@ -470,10 +518,11 @@ export const NOTE_CSS = `
 .dn-blank td:first-child { color: var(--dn-soft); }
 .dn-more { text-align: right; font-style: italic; color: var(--dn-mute); flex: none; }
 .dn-notes { border: .25mm dashed var(--dn-soft); padding: 1.2mm 2mm; max-height: 10mm; overflow: hidden; flex: none; }
-.dn-sign-row { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; flex: none; }
+.dn-sign { flex: none; }
+.dn-sign-cols { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr; gap: 4mm; }
+.dn-no-ar .dn-l-ar { display: none; }
 .dn-sign, .dn-recv { border: .3mm solid var(--dn-rule); padding: 1.6mm 2.5mm 2mm; }
 .dn-sign-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 2mm; }
-.dn-assigned { font-size: 7.4pt; color: var(--dn-mute); text-align: right; }
 .dn-sign .dn-line { min-height: 6.6mm; }
 .dn-recv { flex: none; border-width: .5mm; }
 .dn-recv-body { display: flex; gap: 4mm; }

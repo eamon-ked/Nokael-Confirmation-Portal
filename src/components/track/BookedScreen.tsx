@@ -3,7 +3,7 @@ import { formatClock } from '@/src/lib/utils';
 import CustodyTimeline from '../CustodyTimeline';
 import {
   CallButtons, Card, CodeUsedNote, Collapsible, DispatchRow, DriverRow, NotifyButton, OwnCodeRow, PolicyLine, ReadyButton,
-  SharePin, TripTimeline, type ScreenProps,
+  SharePin, TripTimeline, WaitingSummary, type ScreenProps,
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import type { PhaseInfo } from './phase';
@@ -59,6 +59,7 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
       {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
 
       <SharePin v={v} d={d} token={token} />
+      <WaitingSummary v={v} />
       <PolicyLine v={v} />
       <NotifyButton v={v} d={d} />
 

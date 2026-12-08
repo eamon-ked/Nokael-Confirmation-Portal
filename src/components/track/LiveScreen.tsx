@@ -11,7 +11,7 @@ import { windowFit } from '@/src/lib/utils';
 import CustodyTimeline from '../CustodyTimeline';
 import {
   CallButtons, Card, CodeUsedNote, Collapsible, ContactSheet, DriverRow, NotifyButton, OwnCodeRow, PolicyLine,
-  ReadyButton, SharePin, TripTimeline, type ScreenProps,
+  ReadyButton, SharePin, TripTimeline, WaitingSummary, type ScreenProps,
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import TopBar from './TopBar';
@@ -372,6 +372,7 @@ function EnrouteSheet({ v, d, token, p, onExpand }: SheetProps) {
       )}
       {v.party === 'booker' && v.isActive && <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} collapsible />}
       {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
+      <WaitingSummary v={v} />
       <SharePin v={v} d={d} token={token} />
       <PolicyLine v={v} />
       <NotifyButton v={v} d={d} />

@@ -53,7 +53,7 @@ export function makeMock(state: MockState, party: Party, waitKind: string | null
     otp_own: party === 'sender' ? '4821' : party === 'recipient' ? '7390' : undefined,
     otp_pickup: party === 'booker' ? '4821' : null,
     otp_delivery: party === 'booker' ? '7390' : null,
-    payment: party === 'booker' ? { status: 'due', amount: 350, currency: 'AED', due_date: new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10), invoice_number: 'INV-10042', paid_at: null } : null,
+    payment: party === 'booker' ? { status: 'due', amount: 375, waiting: 25, paid_amount: 350, currency: 'AED', due_date: new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10), invoice_number: 'INV-10042', paid_at: null } : null,
     waiting_policy: { enabled: true, free_min: 15, block_min: 15, block_aed: 25, currency: 'AED' },
     job_kind: 'one_way', stops: null, waits: [],
   };
@@ -62,6 +62,12 @@ export function makeMock(state: MockState, party: Party, waitKind: string | null
     driver_lat: pos?.[0] ?? null, driver_lng: pos?.[1] ?? null, driver_updated_at: pos ? iso(-0.3) : null, ...extra,
   });
   const collected = { status: 'driver_pickup' as const, driver_pickup_at: iso(-20), pickup_window_start: iso(-40), pickup_window_end: iso(-10), delivery_window_start: iso(-5), delivery_window_end: iso(30) };
+  // The pickup wait, finished: 24 min from the window start → AED 25 (shows in the Waiting time card after pickup).
+  const pickupWaited: TrackWait = {
+    id: 'w0', leg: 'pickup', seq: 1, stop_id: null, arrived_at: iso(-50), clock_start: iso(-44), ended_at: iso(-20), end_reason: 'handover',
+    free_min: 15, block_min: 15, block_aed: 25, currency: 'AED', wait_min: 24, charge_aed: 25, waived: false,
+  };
+  (collected as Partial<Job>).waits = [pickupWaited];
   // tick=1: drive toward the pin, 8% of the way every 2 s.
   const drive = (from: LatLng, to: LatLng) => (tick > 0 ? lerp(from, to, Math.min(1, tick * 0.08)) : from);
 
@@ -74,7 +80,7 @@ export function makeMock(state: MockState, party: Party, waitKind: string | null
     case 'arrived': return withDriver(short(FAR_FROM_PICKUP, PICKUP, 20), { driver_arrived_pickup_at: iso(-4), waits: wait(waitKind, 'pickup') });
     case 'collected': return withDriver(drive(FAR_FROM_DROP, DROP), collected);
     case 'drop_near': return withDriver(short(FAR_FROM_DROP, DROP, 220), collected);
-    case 'drop_arrived': return withDriver(short(FAR_FROM_DROP, DROP, 15), { ...collected, driver_arrived_delivery_at: iso(-3), waits: wait(waitKind, 'dropoff') });
+    case 'drop_arrived': return withDriver(short(FAR_FROM_DROP, DROP, 15), { ...collected, driver_arrived_delivery_at: iso(-3), waits: [pickupWaited, ...wait(waitKind, 'dropoff')] });
     case 'delivered': return withDriver(DROP, { ...collected, status: 'completed', driver_arrived_delivery_at: iso(-12), driver_delivery_at: iso(-8) });
     case 'cancelled': return { ...base, status: 'cancelled', cancellation_reason: 'Cancelled at the client\'s request.' };
     case 'stops': {

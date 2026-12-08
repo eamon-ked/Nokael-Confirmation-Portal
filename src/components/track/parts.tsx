@@ -246,6 +246,9 @@ export function BookerCodes({ job, stage, copied, onCopy, activeKey, collapsible
 export function PaymentCard({ payment, jobRef }: { payment: TrackPayment; jobRef: string }) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: orgTimeZone() });
   const paid = payment.status === 'paid';
+  // Waiting added after payment: part was received, the rest is due.
+  const balance = payment.paid_amount != null && payment.amount != null && Number(payment.paid_amount) < Number(payment.amount)
+    ? Number(payment.amount) - Number(payment.paid_amount) : 0;
   const overdue = !paid && payment.status !== 'unbilled' && !!payment.due_date && payment.due_date < today;
   const dueText = payment.due_date
     ? new Date(`${payment.due_date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -267,6 +270,15 @@ export function PaymentCard({ payment, jobRef }: { payment: TrackPayment; jobRef
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
         {amount && (
           <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Amount</dt><dd className="font-semibold text-nokael-primary">{amount}</dd></div>
+        )}
+        {Number(payment.waiting) > 0 && (
+          <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Includes waiting</dt><dd className="font-semibold text-nokael-primary">{money(Number(payment.waiting), payment.currency)}</dd></div>
+        )}
+        {balance > 0 && (
+          <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Paid</dt><dd className="font-semibold text-nokael-primary">{money(Number(payment.paid_amount), payment.currency)}</dd></div>
+        )}
+        {balance > 0 && (
+          <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Balance due</dt><dd className="font-semibold text-amber-800">{money(balance, payment.currency)}</dd></div>
         )}
         {payment.invoice_number && (
           <div className="flex gap-1.5"><dt className="text-nokael-text-muted">Invoice</dt><dd className="font-semibold text-nokael-primary">{payment.invoice_number}</dd></div>

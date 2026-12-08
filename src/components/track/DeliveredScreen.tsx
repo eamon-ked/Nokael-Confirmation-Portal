@@ -3,7 +3,7 @@ import { LINK_EXPIRY_HOURS } from '@/src/lib/constants';
 import { downloadCocPdf } from '@/src/lib/cocPdf';
 import CustodyTimeline from '../CustodyTimeline';
 import AfterDelivery from '../AfterDelivery';
-import { Card, Collapsible, DispatchRow, TripTimeline, type ScreenProps } from './common';
+import { Card, Collapsible, DispatchRow, TripTimeline, WaitingSummary, type ScreenProps } from './common';
 import { PaymentCard } from './parts';
 
 /** Delivered: the custody timeline, the certificate, review and re-book. No map. */
@@ -22,6 +22,8 @@ export default function DeliveredScreen({ v, d, token }: ScreenProps) {
           </p>
         </div>
       </div>
+
+      <WaitingSummary v={v} />
 
       <Card><CustodyTimeline job={job} compact /></Card>
 
@@ -77,6 +79,7 @@ export function ClosedScreen({ v }: ScreenProps) {
         <Undo2 className="w-6 h-6 text-amber-500 shrink-0 mt-2" />
       </div>
       <Card><TripTimeline v={v} /></Card>
+      <WaitingSummary v={v} />
       <Card><CustodyTimeline job={job} compact /></Card>
       <DispatchRow v={v} />
     </div>

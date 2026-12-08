@@ -97,6 +97,10 @@ export interface TrackPayment {
   due_date: string | null;
   invoice_number: string | null;
   paid_at: string | null;
+  /** What was received, when the invoice is paid (less than amount = waiting added after payment). */
+  paid_amount?: number | null;
+  /** Waiting time included in amount. */
+  waiting?: number | null;
 }
 
 export interface WaitingPolicy {

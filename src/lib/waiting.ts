@@ -55,3 +55,12 @@ export function waitedText(w: TrackWait): string | null {
   if (v.waived) return `Driver waited ${v.minutes} min · waiting waived`;
   return v.charge > 0 ? `Driver waited ${v.minutes} min · ${money(v.charge, w.currency)} waiting` : `Driver waited ${v.minutes} min · free`;
 }
+
+/** Finished waits that took any time, in route order. */
+export const finishedWaits = (job: Job): TrackWait[] =>
+  [...(job.waits ?? [])]
+    .filter(w => w.ended_at && waitView(w).minutes > 0)
+    .sort((a, b) => a.seq - b.seq || a.arrived_at.localeCompare(b.arrived_at));
+
+export const waitPlace = (w: Pick<TrackWait, 'leg' | 'seq'>) =>
+  w.leg === 'pickup' ? 'Pickup' : w.leg === 'dropoff' ? 'Drop-off' : `Stop ${w.seq}`;

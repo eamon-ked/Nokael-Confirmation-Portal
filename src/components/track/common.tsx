@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { formatUAETime, formatWindow } from '@/src/lib/utils';
 import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
-import { waitForLeg, waitForStop, waitedText } from '@/src/lib/waiting';
+import { finishedWaits, money, waitForLeg, waitForStop, waitedText, waitPlace, waitView } from '@/src/lib/waiting';
 import ShareLocation from '../ShareLocation';
 import type { TrackData } from './useTrackJob';
 import type { TrackView } from './model';
@@ -303,6 +303,51 @@ export function PolicyLine({ v }: { v: TrackView }) {
       <Hourglass className="w-4 h-4 mt-0.5 shrink-0 text-nokael-accent" />
       <span>{v.policy.charAt(0).toUpperCase() + v.policy.slice(1)}, counted from when the driver arrives. Please be ready for the handover.</span>
     </p>
+  );
+}
+
+/**
+ * Waiting so far, kept on screen for the rest of the job and after delivery,
+ * so the client always knows what was charged and why. The sender and the
+ * booker see every point; anyone else only the wait at their own point.
+ */
+export function WaitingSummary({ v }: { v: TrackView }) {
+  const { job, party, multi, stops } = v;
+  const all = party === 'sender' || party === 'booker';
+  const mine = new Set(stops.filter(s => s.mine).map(s => s.id));
+  const waits = finishedWaits(job).filter(w => all
+    || (multi ? !!w.stop_id && mine.has(w.stop_id) : (party === 'recipient' ? w.leg === 'dropoff' : w.leg === 'pickup')));
+  if (!waits.length) return null;
+  const cur = waits[0].currency;
+  const total = waits.reduce((n, w) => n + waitView(w).charge, 0);
+  return (
+    <section className="rounded-2xl border border-nokael-border bg-white p-4 space-y-2" aria-label="Waiting time">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-semibold text-nokael-primary flex items-center gap-2">
+          <Hourglass className="w-4 h-4 text-nokael-accent" /> Waiting time
+        </p>
+        <span className={`text-[12px] font-semibold px-2.5 py-1 rounded-full ${total > 0 ? 'text-amber-800 bg-amber-50' : 'text-nokael-success bg-nokael-success/10'}`}>
+          {total > 0 ? money(total, cur) : 'No charge'}
+        </span>
+      </div>
+      <ul className="text-[13px] space-y-1">
+        {waits.map(w => {
+          const wv = waitView(w);
+          return (
+            <li key={w.id} className="flex justify-between gap-3">
+              <span className="text-nokael-text-muted">{waitPlace(w)} · driver waited {wv.minutes} min</span>
+              <span className="font-semibold text-nokael-primary whitespace-nowrap">
+                {wv.waived ? 'Waived' : wv.charge > 0 ? money(wv.charge, w.currency) : 'Free'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[12px] text-nokael-text-muted">
+        {waits[0].free_min} min free at each point, then {money(Number(waits[0].block_aed), cur)} per {waits[0].block_min} min, counted from the agreed time or when the package was ready.
+        {total > 0 ? ' Added to the invoice for this job.' : ''}
+      </p>
+    </section>
   );
 }
 

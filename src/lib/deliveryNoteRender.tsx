@@ -22,6 +22,8 @@ export interface NoteItem {
   copies: number;
   pages: number;
   stop_seq: number | null;
+  /** Number in the full list, when the server sent only part of it (receiver links). */
+  no?: number;
 }
 
 export interface NoteBody {
@@ -46,7 +48,7 @@ export interface NoteStop {
 }
 
 export interface NoteData {
-  party: 'sender' | 'booker' | 'stop' | 'staff';
+  party: 'sender' | 'booker' | 'stop' | 'staff' | 'receiver';
   editable: boolean;
   note_code: string;
   note: NoteBody;
@@ -118,7 +120,7 @@ export interface NoteCopy {
 
 /** One receiver + return copy per delivery point. */
 export function noteCopies(d: NoteData): NoteCopy[] {
-  const all = (d.note?.items || []).map((item, i) => ({ no: i + 1, item }));
+  const all = (d.note?.items || []).map((item, i) => ({ no: item.no ?? i + 1, item }));
   const drops = d.job.job_kind !== 'one_way'
     ? (d.stops || []).filter((s) => s.kind === 'drop' && !s.skipped)
     : [];

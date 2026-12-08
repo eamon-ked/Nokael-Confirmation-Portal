@@ -83,6 +83,7 @@ export default function DeliveryNotePage() {
 
   const pages = notePageCount(data);
   const items = data.note?.items || [];
+  const receiver = data.party === 'receiver';
   const print = async () => {
     setPrinting(true);
     setPrintedAt(new Date());
@@ -117,10 +118,17 @@ export default function DeliveryNotePage() {
               </div>
             </div>
 
-            <p className="text-[14px] text-nokael-primary">
-              Print on A4 and hand <b>both copies</b> to the driver with the documents. The receiver keeps one and signs and stamps
-              the <b>Return copy</b>, which comes back to you.
-            </p>
+            {receiver ? (
+              <p className="text-[14px] text-nokael-primary">
+                Print on A4 and check the documents against the list. Keep the <b>Receiver&rsquo;s copy</b>. Sign and stamp
+                the <b>Return copy</b> and hand it to the driver, or send a photo of it to whoever sent the documents.
+              </p>
+            ) : (
+              <p className="text-[14px] text-nokael-primary">
+                Print on A4 and hand <b>both copies</b> to the driver with the documents. The receiver keeps one and signs and stamps
+                the <b>Return copy</b>, which comes back to you.
+              </p>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button onClick={print} disabled={printing || editing} className="nokael-button gap-2 disabled:opacity-60">
@@ -136,7 +144,7 @@ export default function DeliveryNotePage() {
             <p className="text-[12px] text-nokael-text-muted">
               {pages} A4 page{pages === 1 ? '' : 's'}. In the print window choose A4, scale 100%, and turn off headers and footers if offered.
             </p>
-            {!data.editable ? (
+            {!data.editable && !receiver ? (
               <p className="text-[13px] text-nokael-text-muted flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" /> The documents list is locked after pickup. Call dispatch to change it.
               </p>

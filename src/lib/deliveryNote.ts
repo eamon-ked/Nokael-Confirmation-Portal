@@ -87,7 +87,7 @@ export async function verifyNote(code: string): Promise<NoteCheck | null> {
 /** Normalises typed codes: "abcd efgh-jk" → "ABCDEFGHJK". */
 export const normNoteCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-// ---------- dev mocks (?mock=1, ?mock=multi, ?mock=long, ?mock=empty, ?mock=locked) ----------
+// ---------- dev mocks (?mock=1, ?mock=multi, ?mock=long, ?mock=empty, ?mock=locked, ?mock=receiver) ----------
 function mockNote(): NoteResult {
   const kind = new URLSearchParams(window.location.search).get('mock') || '1';
   const items: NoteItem[] = kind === 'empty' ? [] : Array.from({ length: kind === 'long' ? 15 : 5 }, (_, i) => ({
@@ -99,8 +99,8 @@ function mockNote(): NoteResult {
   }));
   const multi = kind === 'multi';
   const data: NoteData = {
-    party: 'sender',
-    editable: kind !== 'locked',
+    party: kind === 'receiver' ? 'receiver' : 'sender',
+    editable: kind !== 'locked' && kind !== 'receiver',
     note_code: 'K7QM4ZP9XR',
     note: { items, envelope_no: 'E-118', sealed: true, matter_ref: 'LIT-2026-0412', notes: kind === 'long' ? 'Deliver to the registry counter only.' : null, updated_at: new Date(Date.now() - 36e5).toISOString(), updated_by: 'client' },
     printed_at: null,

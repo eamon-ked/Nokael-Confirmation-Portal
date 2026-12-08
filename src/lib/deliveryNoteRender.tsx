@@ -94,7 +94,7 @@ export interface NoteTemplate {
   copy_columns: boolean;
   /** Empty numbered lines for writing documents in by hand. */
   blank_lines: boolean;
-  /** Assigned driver's name and plate under the parties. */
+  /** Assigned driver's name under the parties. */
   driver_name: boolean;
   /** "Released by sender" signature box. */
   sender_sign: boolean;
@@ -405,9 +405,7 @@ export function NotePages({ data, ctx }: { data: NoteData; ctx: NoteContext }) {
   const when = pickupWhen(data, ctx.timeZone);
   const n = data.note || { items: [] };
   const t = normalizeNoteTemplate(data.org?.settings?.delivery_note);
-  const driver = t.driver_name && data.driver?.full_name
-    ? `${data.driver.full_name}${data.driver.vehicle_plate ? ` · ${data.driver.vehicle_plate}` : ''}`
-    : '';
+  const driver = t.driver_name ? data.driver?.full_name?.trim() || '' : '';
 
   return (
     <div className={`dn-print${t.arabic ? '' : ' dn-no-ar'}`}>

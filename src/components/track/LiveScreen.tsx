@@ -18,6 +18,7 @@ import TopBar from './TopBar';
 import AtPointPanel from './AtPointPanel';
 import type { PhaseInfo } from './phase';
 import { timeAgo } from './helpers';
+import NoteCard from './NoteCard';
 
 const DriverMap = lazy(() => import('../DriverMap'));
 
@@ -372,6 +373,7 @@ function EnrouteSheet({ v, d, token, p, onExpand }: SheetProps) {
       )}
       {v.party === 'booker' && v.isActive && <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} collapsible />}
       {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
+      <NoteCard v={v} token={token} />
       <WaitingSummary v={v} />
       <SharePin v={v} d={d} token={token} />
       <PolicyLine v={v} />

@@ -7,6 +7,7 @@ import {
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import type { PhaseInfo } from './phase';
+import NoteCard from './NoteCard';
 
 /** Booked, or tracking not open yet: no map — there is nothing to track. */
 export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: PhaseInfo }) {
@@ -58,6 +59,7 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
       )}
       {v.party === 'booker' && job.payment && <PaymentCard payment={job.payment} jobRef={job.job_ref} />}
 
+      <NoteCard v={v} token={token} />
       <SharePin v={v} d={d} token={token} />
       <WaitingSummary v={v} />
       <PolicyLine v={v} />

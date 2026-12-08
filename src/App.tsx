@@ -5,6 +5,8 @@ import DriverStatusPage from './components/DriverStatusPage';
 import TrackPage from './components/TrackPage';
 import ClientAppPage from './components/ClientAppPage';
 import CertificatePage from './components/CertificatePage';
+import DeliveryNotePage from './components/DeliveryNotePage';
+import VerifyNotePage from './components/VerifyNotePage';
 import BrandedNotice from './components/BrandedNotice';
 
 export default function App() {
@@ -26,6 +28,13 @@ export default function App() {
 
           {/* Delivered job's certificate — never expires (get_certificate) */}
           <Route path="/:token/certificate" element={<CertificatePage />} />
+
+          {/* Printable delivery note (sender / booker / pickup-stop links) */}
+          <Route path="/:token/note" element={<DeliveryNotePage />} />
+
+          {/* Public check page behind the QR on a printed note */}
+          <Route path="/v/:code" element={<VerifyNotePage />} />
+          <Route path="/v" element={<VerifyNotePage />} />
 
           {/* Main Confirmation Route */}
           <Route path="/:token/:step" element={<ConfirmationPage />} />

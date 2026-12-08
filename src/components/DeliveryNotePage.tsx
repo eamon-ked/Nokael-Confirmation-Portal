@@ -113,7 +113,7 @@ export default function DeliveryNotePage() {
                 <p className="info-label">Delivery note &amp; acknowledgement of receipt</p>
                 <h1 className="text-xl font-bold text-nokael-primary">Job {data.job.job_ref}</h1>
                 <p className="text-[13px] text-nokael-text-muted">
-                  {fromBooking ? 'Documents as described at booking. List each document to replace this line' : items.length ? `${items.length} document${items.length === 1 ? '' : 's'} listed` : 'No documents listed: the note prints blank lines to fill in by hand'}
+                  {fromBooking ? (data.editable ? 'Documents as described at booking. List each document to replace this line' : 'Documents as described at booking') : items.length ? `${items.length} document${items.length === 1 ? '' : 's'} listed` : 'No documents listed: the note prints blank lines to fill in by hand'}
                   {data.printed_at ? ` · Printed ${formatUAETime(data.printed_at)}` : ' · Not printed yet'}
                 </p>
               </div>

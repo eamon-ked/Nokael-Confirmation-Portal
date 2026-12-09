@@ -374,7 +374,7 @@ export function NotifyButton({ v, d }: { v: TrackView; d: TrackData }) {
 }
 
 /** Sender, before collection: tell the driver the package is ready. */
-export function ReadyButton({ v, d }: { v: TrackView; d: TrackData }) {
+export function ReadyButton({ v, d, quiet }: { v: TrackView; d: TrackData; quiet?: boolean }) {
   if (v.multi || v.party !== 'sender' || !v.isActive || v.stage >= 2) return null;
   if (v.job.sender_ready_at) {
     return (
@@ -385,10 +385,10 @@ export function ReadyButton({ v, d }: { v: TrackView; d: TrackData }) {
   }
   return (
     <div className="space-y-2">
-      <button onClick={d.ready.mark} disabled={d.ready.busy || d.staffView} className="pill-primary w-full disabled:opacity-60">
+      <button onClick={d.ready.mark} disabled={d.ready.busy || d.staffView} className={`${quiet ? 'pill-outline !h-12 !text-[14px]' : 'pill-primary'} w-full disabled:opacity-60`}>
         {d.ready.busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <PackageCheck className="w-5 h-5" />} My package is ready
       </button>
-      <p className="text-[12px] text-nokael-text-muted text-center">Tap when the package is ready for collection. We let your driver know.</p>
+      {!quiet && <p className="text-[12px] text-nokael-text-muted text-center">Tap when the package is ready for collection. We let your driver know.</p>}
       {d.ready.error && <p className="text-[12px] text-red-600 text-center">{d.ready.error}</p>}
     </div>
   );

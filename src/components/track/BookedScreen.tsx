@@ -9,7 +9,7 @@ import {
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import type { PhaseInfo } from './phase';
 import NoteCard, { useDeliveryNote } from './NoteCard';
-import { GetReady, PaymentLine, WhatNext, useBeforeHero } from './BeforePickup';
+import { BeforeHead, NextAction, NoteLine, PaymentLine, hasBeforeTime } from './BeforePickup';
 
 /** Booked, or tracking not open yet: no map — there is nothing to track. */
 export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: PhaseInfo }) {
@@ -26,36 +26,56 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
 
   // One-way jobs before the driver reaches pickup: when, get ready, what happens next.
   const before = !v.multi && v.isActive && v.stage <= 1 && !job.driver_arrived_pickup_at && !v.waitingNow && !openNoGps;
-  const hero = useBeforeHero(v);
   const note = useDeliveryNote(v, token);
   if (before) {
+    const notePending = !!note && !note.printed_at;
+    const senderNotReady = v.party === 'sender' && !job.sender_ready_at;
+    const notifyIsMain = !notePending && !senderNotReady && d.push.state === 'off';
     return (
       <div className="space-y-4">
-        <div>
-          <h1 className="text-[28px] font-bold tracking-[-0.02em] text-nokael-primary leading-tight">{hero?.title ?? v.title}</h1>
-          <p className="text-[15px] text-nokael-text-muted mt-1">{hero?.sub ?? sub}</p>
-        </div>
+        {hasBeforeTime(v) ? <BeforeHead v={v} /> : (
+          <div>
+            <h1 className="text-[28px] font-bold tracking-[-0.02em] text-nokael-primary leading-tight">{v.title}</h1>
+            <p className="text-[15px] text-nokael-text-muted mt-1">{sub}</p>
+          </div>
+        )}
 
-        <GetReady v={v} d={d} token={token} note={note} />
+        {job.driver_id && (
+          <Card className="space-y-4">
+            <DriverRow v={v} />
+            <CallButtons v={v} />
+          </Card>
+        )}
 
+        <NextAction v={v} d={d} token={token} note={note} />
+        <ReadyButton v={v} d={d} quiet={notePending} />
+
+        {v.showOtpCard && !recipientEarly && <OwnCodeRow v={v} d={d} />}
+        {v.showOtpCard && recipientEarly && (
+          <p className="flex items-start gap-2 text-[13px] text-nokael-text-muted px-1">
+            <KeyRound className="w-4 h-4 mt-0.5 shrink-0 text-nokael-accent" />
+            Your delivery code appears here when the driver is close to you.
+          </p>
+        )}
         {v.party === 'booker' && (
           <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} collapsible activeKey={null} />
         )}
-        {recipientEarly && v.showOtpCard && (
-          <Collapsible title="Your delivery code" icon={<KeyRound className="w-4 h-4 text-nokael-accent" />}>
-            <OwnCodeRow v={v} d={d} amber bare />
-          </Collapsible>
-        )}
 
-        <WhatNext v={v} hasNote={!!note} />
-
-        {job.driver_id && <Card><DriverRow v={v} /></Card>}
+        {note && <NoteLine note={note} token={token} />}
+        <SharePin v={v} d={d} token={token} />
+        <PolicyLine v={v} />
+        {!notifyIsMain && <NotifyButton v={v} d={d} />}
         {v.party === 'booker' && job.payment && <PaymentLine payment={job.payment} jobRef={job.job_ref} />}
 
         <Collapsible title="Trip details">
           <TripTimeline v={v} />
         </Collapsible>
-        <DispatchRow v={v} />
+        {recipientEarly && v.showOtpCard && (
+          <Collapsible title="Your delivery code" icon={<KeyRound className="w-4 h-4 text-nokael-accent" />}>
+            <OwnCodeRow v={v} d={d} amber bare />
+          </Collapsible>
+        )}
+        {!job.driver_id && <CallButtons v={v} />}
       </div>
     );
   }

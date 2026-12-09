@@ -16,3 +16,15 @@ export function shortPlace(address?: string | null, emirate?: string | null): st
   if (!emirate || name.toLowerCase().includes(emirate.toLowerCase())) return name;
   return `${name} · ${emirate}`;
 }
+
+const firstPart = (address?: string | null) => {
+  const parts = (address ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!parts.length) return '';
+  return /^[\d\s/-]+$/.test(parts[0]) && parts[1] ? `${parts[0]} ${parts[1]}` : parts[0];
+};
+
+/** "Marina Gate 1 → Gate Village 3 · Dubai", or with each emirate when they differ. */
+export function routeLine(from: string | null | undefined, fromEmirate: string | null | undefined, to: string | null | undefined, toEmirate: string | null | undefined): string {
+  if (fromEmirate && toEmirate && fromEmirate === toEmirate) return `${firstPart(from)} → ${firstPart(to)} · ${toEmirate}`;
+  return `${shortPlace(from, fromEmirate).replace(' · ', ', ')} → ${shortPlace(to, toEmirate).replace(' · ', ', ')}`;
+}

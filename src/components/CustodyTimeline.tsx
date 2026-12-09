@@ -42,6 +42,7 @@ function buildMilestones(job: Job): Milestone[] {
       })),
     ];
   }
+  const collected = !!(job.driver_pickup_at || job.client_pickup_at);
   return [
     {
       key: 'created',
@@ -50,13 +51,14 @@ function buildMilestones(job: Job): Milestone[] {
       timestamp: job.created_at,
       icon: Package,
     },
-    {
+    // Not tapped and already collected: leave the line out rather than show an open step.
+    ...(!job.sender_ready_at && collected ? [] : [{
       key: 'sender_ready',
       label: 'Sender marked ready',
       detail: job.sender_ready_at ? 'The package is ready for collection' : 'The sender taps "My package is ready" on their link',
       timestamp: job.sender_ready_at,
       icon: CheckCircle2,
-    },
+    }]),
     {
       key: 'driver_arrived_pickup',
       label: 'Driver arrived at pickup',

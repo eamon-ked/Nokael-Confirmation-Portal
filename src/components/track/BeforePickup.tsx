@@ -123,9 +123,15 @@ function TimePanel({ v, compact, onOpen }: { v: TrackView; compact: boolean; onO
     : { start: pickupStart, end: job.pickup_window_end ?? null };
   const first = w.start ?? w.end;
 
-  const eyebrow = first ? `${recipient ? 'Delivery' : 'Pickup'} ${dayWord(first, now)}` : recipient ? 'Delivery' : 'Pickup';
+  const eyebrow = recipient
+    ? first ? `Delivery ${dayWord(first, now)}` : 'Delivery'
+    : 'Scheduled to pick up at';
+  // Pickup: the day only when it isn't today ("Thu 10 Dec, 2:00–3:00 pm"), since the label no longer says it.
+  const today = !!first && dayWord(first, now) === 'today';
   const big = first
-    ? w.start && w.end ? formatWindow(w.start, w.end).replace(/^[A-Za-z]{3} \d+ [A-Za-z]{3}, /, '') : `${w.start ? 'From' : 'By'} ${time(first)}`
+    ? w.start && w.end
+      ? (recipient || today ? formatWindow(w.start, w.end).replace(/^[A-Za-z]{3} \d+ [A-Za-z]{3}, /, '') : formatWindow(w.start, w.end))
+      : recipient ? `${w.start ? 'From' : 'By'} ${time(first)}` : `${today ? '' : `${dayWord(first, now)}, `}${w.start ? '' : 'by '}${time(first)}`
     : v.title;
   const startMs = first ? new Date(first).getTime() : null;
   const endMs = w.end ? new Date(w.end).getTime() : null;

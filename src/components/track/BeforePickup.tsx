@@ -1,20 +1,34 @@
-// The Booked screen before the driver reaches pickup (one-way jobs). Same
-// pieces and weight as the live sheet: a short title, one stat strip, the
-// driver card with its contact pills, one black button for the next thing to
-// do, then quiet lines.
-import { useEffect, useState } from 'react';
+// Before pickup (one-way jobs): the first screen of the same app as the live
+// tracking screens, without a map (7 Dec rule: nothing to track yet). The time
+// panel sits where the map will be, with the map's round call button in the
+// same corner; the sheet below is the live sheet (driver card, one black
+// button, the rest behind the drag). When the live map opens, the map takes
+// the panel's place and the sheet stays.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCircle2, ChevronDown, Printer } from 'lucide-react';
-import { formatUAETime } from '@/src/lib/utils';
+import { motion, useReducedMotion } from 'motion/react';
+import { Bell, CheckCircle2, ChevronDown, KeyRound, Map as MapIcon, MapPin, Phone, Printer } from 'lucide-react';
+import { formatClock, formatUAETime, formatWindow } from '@/src/lib/utils';
 import { orgTimeZone } from '@/src/lib/org';
 import { money } from '@/src/lib/waiting';
-import { routeLine } from '@/src/lib/place';
+import { shortPlace } from '@/src/lib/place';
 import { notePath } from '@/src/lib/deliveryNote';
 import type { NoteData } from '@/src/lib/deliveryNoteRender';
 import type { TrackPayment } from '@/src/types';
-import { PaymentCard } from './parts';
-import type { TrackData } from './useTrackJob';
+import {
+  Card, Collapsible, ContactSheet, DriverRow, NotifyButton, OwnCodeRow, PolicyLine, ReadyButton, SharePin, TripTimeline,
+  type ScreenProps,
+} from './common';
+import { BookerCodes, PaymentCard } from './parts';
+import { useDeliveryNote } from './NoteCard';
+import { useMode } from './LiveScreen';
+import TopBar from './TopBar';
 import type { TrackView } from './model';
+import type { PhaseInfo } from './phase';
+
+/** This screen: one-way, before the driver reaches pickup, nobody waiting yet. */
+export const isBeforePickup = (v: TrackView, p: PhaseInfo) =>
+  p.phase === 'booked' && !v.multi && v.isActive && v.stage <= 1 && !v.job.driver_arrived_pickup_at && !v.waitingNow;
 
 function useNow(ms = 30_000) {
   const [now, setNow] = useState(() => Date.now());
@@ -23,128 +37,269 @@ function useNow(ms = 30_000) {
 }
 
 const dayKey = (d: Date | number) => new Date(d).toLocaleDateString('en-CA', { timeZone: orgTimeZone() });
-const dayLabel = (iso: string, now: number) => {
-  const d = new Date(iso);
-  if (dayKey(d) === dayKey(now)) return 'today';
-  if (dayKey(d) === dayKey(now + 864e5)) return 'tomorrow';
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: orgTimeZone() });
+const dayWord = (iso: string, now: number) => {
+  const k = dayKey(new Date(iso));
+  if (k === dayKey(now)) return 'today';
+  if (k === dayKey(now + 864e5)) return 'tomorrow';
+  return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: orgTimeZone() });
 };
-/** "12:00 pm" → ["12:00", "pm"], so the strip can set am/pm small, like "km". */
-const split = (t: string): [string, string] => { const m = t.match(/^(.*?)\s?(am|pm)$/i); return m ? [m[1], m[2]] : [t, '']; };
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: orgTimeZone() });
+/** "1 h 27 min" */
+const until = (ms: number) => {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min >= 1440) { const days = Math.round(min / 1440); return `${days} day${days === 1 ? '' : 's'}`; }
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+};
 
-/** The window this link is about: pickup for sender / booker, delivery for the recipient. */
-function mineOf(v: TrackView) {
-  const { job } = v;
-  return v.party === 'recipient'
-    ? { start: job.delivery_window_start ?? null, end: job.delivery_window_end ?? null }
-    : { start: job.pickup_window_start ?? job.scheduled_pickup_at ?? null, end: job.pickup_window_end ?? null };
-}
-
-export const hasBeforeTime = (v: TrackView) => { const w = mineOf(v); return !!(w.start ?? w.end); };
-
-/** Title, route line and the stat strip (window · starts in · live map). */
-export function BeforeHead({ v }: { v: TrackView }) {
+/** In place of the map: what happens when, and where. */
+function TimePanel({ v, compact }: { v: TrackView; compact: boolean }) {
   const now = useNow();
   const { job } = v;
-  const w = mineOf(v);
-  const first = w.start ?? w.end;
-  if (!first) return null;
-  const route = routeLine(job.pickup_location, job.pickup_emirate, job.delivery_location, job.delivery_emirate);
-
   const recipient = v.party === 'recipient';
-  const title = `${recipient ? 'Delivery' : 'Pickup'} ${dayLabel(first, now)}`;
-  // Start time only: the whole window is under "Handed over" in the step bar.
-  const [winMain, winPeriod] = split(time(first));
-  const fromLabel = w.start ? (recipient ? 'Expected from' : 'Pickup from') : (recipient ? 'Expected by' : 'Pickup by');
+  const pickupStart = job.pickup_window_start ?? job.scheduled_pickup_at ?? null;
+  const w = recipient
+    ? { start: job.delivery_window_start ?? null, end: job.delivery_window_end ?? null }
+    : { start: pickupStart, end: job.pickup_window_end ?? null };
+  const first = w.start ?? w.end;
 
-  const startMs = new Date(first).getTime();
+  const eyebrow = first ? `${recipient ? 'Delivery' : 'Pickup'} ${dayWord(first, now)}` : recipient ? 'Delivery' : 'Pickup';
+  const big = first
+    ? w.start && w.end ? formatWindow(w.start, w.end).replace(/^[A-Za-z]{3} \d+ [A-Za-z]{3}, /, '') : `${w.start ? 'From' : 'By'} ${time(first)}`
+    : v.title;
+  const startMs = first ? new Date(first).getTime() : null;
   const endMs = w.end ? new Date(w.end).getTime() : null;
-  const mins = Math.round((startMs - now) / 60_000);
-  const countdown: [string, string] = mins > 0
-    ? mins >= 1440 ? [`${Math.round(mins / 1440)}`, mins >= 2160 ? 'days' : 'day']
-      : mins >= 60 ? [`${Math.floor(mins / 60)}`, `h${mins % 60 ? ` ${mins % 60} min` : ''}`] : [`${mins}`, 'min']
-    : endMs && now < endMs ? ['Now', ''] : ['—', ''];
+  const sub = startMs == null ? v.sub
+    : now < startMs ? `Starts in ${until(startMs - now)}`
+    : endMs && now < endMs ? `Window open, until ${time(w.end!)}`
+    : 'Dispatch will keep you updated';
 
-  // Third box: when the live map opens; the recipient sees the pickup time; no driver yet says so.
-  const pickupAt = job.pickup_window_start ?? job.scheduled_pickup_at;
-  const third: [string, string, string] = !job.driver_id
-    ? ['Soon', '', 'Driver']
-    : recipient && pickupAt
-      ? [...split(time(pickupAt)), 'Pickup']
-      : !v.live && job.tracking_opens_at
-        ? [...split(time(job.tracking_opens_at)), 'Live map']
-        : ['Open', '', 'Live map'];
+  const pill = !job.driver_id
+    ? pickupStart ? `Driver assigned before ${time(pickupStart)}` : 'Driver being assigned'
+    : v.live ? `Live map appears once ${v.driverFirst || 'your driver'} starts moving`
+    : job.tracking_opens_at ? `Live map opens at ${formatClock(job.tracking_opens_at)}` : null;
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-[28px] font-bold tracking-[-0.02em] text-nokael-primary leading-tight">{title}</h1>
-        <p className="text-[15px] text-nokael-text-muted mt-1">{route}</p>
-      </div>
-      <div className="stat-strip px-1">
-        <div><p>{winMain}<small> {winPeriod}</small></p><span>{fromLabel}</span></div>
-        <div><p>{countdown[0]}<small> {countdown[1]}</small></p><span>{mins > 0 ? 'Starts in' : 'Window'}</span></div>
-        <div><p className={third[0] === 'Soon' ? 'text-slate-300' : ''}>{third[0]}<small> {third[1]}</small></p><span>{third[2]}</span></div>
+    <div className="relative h-full">
+      <div className="px-5 pt-5 pr-16">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-nokael-text-muted">{eyebrow}</p>
+        <h1 className={`${compact ? 'text-[26px]' : 'text-[34px]'} font-bold tracking-[-0.02em] text-nokael-primary leading-[1.1] mt-1 tabular-nums`}>{big}</h1>
+        <p className="text-[15px] text-nokael-text-muted mt-1">{sub}</p>
+        {!compact && (
+          <>
+            <ol className="mt-5 space-y-3" aria-label="Route">
+              <li className="flex items-center gap-3 text-[15px] text-nokael-primary">
+                <span className="w-6 h-6 rounded-full bg-nokael-primary text-white text-[11px] font-bold flex items-center justify-center shrink-0">A</span>
+                <span className="min-w-0 truncate">{shortPlace(job.pickup_location, job.pickup_emirate)}</span>
+              </li>
+              <li className="flex items-center gap-3 text-[15px] text-nokael-primary">
+                <span className="w-6 h-6 rounded-full bg-white border border-slate-300 text-nokael-text-muted text-[11px] font-bold flex items-center justify-center shrink-0">B</span>
+                <span className="min-w-0 truncate">{shortPlace(job.delivery_location, job.delivery_emirate)}</span>
+              </li>
+            </ol>
+            {pill && (
+              <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-white border border-nokael-border px-3 py-1.5 text-[13px] text-nokael-text-muted">
+                <MapIcon className="w-4 h-4 shrink-0" /> {pill}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-/**
- * The one black button: the next thing to do before pickup. An unprinted
- * delivery note comes first; the sender's "My package is ready" is
- * ReadyButton's (its own busy / error states); otherwise notifications.
- * Returns null when ReadyButton should be the black button, or nothing is left.
- */
-export function NextAction({ v, d, token, note }: { v: TrackView; d: TrackData; token: string; note: NoteData | null }) {
+/** The sheet's head: driver card, then at most one black button and one outline button. */
+function SheetHead({ v, d, token, note }: ScreenProps & { note: NoteData | null }) {
+  const { job, party } = v;
   const qs = new URLSearchParams(window.location.search).has('mock') ? '?mock=1' : '';
-  if (note && !note.printed_at) {
-    return (
-      <div className="space-y-2">
-        <Link to={`${notePath(token)}${qs}`} className="pill-primary"><Printer className="w-5 h-5" /> Print delivery note</Link>
-        <p className="text-[12px] text-nokael-text-muted text-center">2 copies on A4, handed to the driver with the documents.</p>
-      </div>
-    );
-  }
-  if (v.party === 'sender' && !v.job.sender_ready_at) return null;
-  if (d.push.state === 'off') {
-    return (
-      <button onClick={d.push.turnOn} disabled={d.push.busy} className="pill-primary disabled:opacity-60">
-        <Bell className="w-5 h-5" /> Notify me at each step
-      </button>
-    );
-  }
-  return null;
-}
-
-/** Quiet line once the note is printed: reprint / edit. */
-export function NoteLine({ note, token }: { note: NoteData; token: string }) {
-  if (!note.printed_at) return null;
-  const qs = new URLSearchParams(window.location.search).has('mock') ? '?mock=1' : '';
+  const notePending = !!note && !note.printed_at;
+  const senderNotReady = party === 'sender' && !job.sender_ready_at;
+  const pickupStart = job.pickup_window_start ?? job.scheduled_pickup_at;
   return (
-    <p className="text-[13px] text-nokael-text-muted flex items-center gap-1.5 flex-wrap px-1">
-      <CheckCircle2 className="w-4 h-4 text-nokael-success" /> Delivery note printed {formatUAETime(note.printed_at)}.
-      <Link to={`${notePath(token)}${qs}`} className="underline font-medium text-nokael-primary">Print again</Link>
-      {note.editable && <Link to={`${notePath(token)}${qs ? `${qs}&` : '?'}edit=1`} className="underline font-medium text-nokael-primary">Edit list</Link>}
-    </p>
+    <div className="space-y-3">
+      <Card>
+        {job.driver_id ? <DriverRow v={v} /> : (
+          <p className="text-[14px] text-nokael-text-muted">
+            Your driver is assigned {pickupStart ? `before ${time(pickupStart)}` : 'shortly'}. Their name and car appear here.
+          </p>
+        )}
+      </Card>
+      {notePending && (
+        <Link to={`${notePath(token)}${qs}`} className="pill-primary"><Printer className="w-5 h-5" /> Print delivery note</Link>
+      )}
+      {senderNotReady && <ReadyButton v={v} d={d} quiet={notePending} noHint />}
+      {!notePending && !senderNotReady && d.push.state === 'off' && (
+        <button onClick={d.push.turnOn} disabled={d.push.busy} className="pill-primary disabled:opacity-60">
+          <Bell className="w-5 h-5" /> Notify me at each step
+        </button>
+      )}
+    </div>
   );
 }
 
-/** Booker: "Paid · AED 350 · INV-…" as one quiet line; tap for the payment card. */
-export function PaymentLine({ payment, jobRef }: { payment: TrackPayment; jobRef: string }) {
+/** Behind the drag: codes, note, exact location, waiting terms, payment, trip details. */
+function SheetBody({ v, d, token, note, notifyInHead }: ScreenProps & { note: NoteData | null; notifyInHead: boolean }) {
+  const { job, party } = v;
+  const qs = new URLSearchParams(window.location.search).has('mock') ? '?mock=1' : '';
+  return (
+    <>
+      {party === 'sender' && v.showOtpCard && <OwnCodeRow v={v} d={d} />}
+      {party === 'recipient' && v.showOtpCard && (
+        <Collapsible title="Your delivery code" icon={<KeyRound className="w-4 h-4 text-nokael-accent" />}>
+          <p className="text-[13px] text-nokael-text-muted">It also comes up on this screen when the driver is close to you.</p>
+          <OwnCodeRow v={v} d={d} amber bare />
+        </Collapsible>
+      )}
+      {party === 'booker' && <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} collapsible activeKey={null} />}
+      {note?.printed_at && (
+        <p className="text-[13px] text-nokael-text-muted flex items-center gap-1.5 flex-wrap px-1">
+          <CheckCircle2 className="w-4 h-4 text-nokael-success" /> Delivery note printed {formatUAETime(note.printed_at)}.
+          <Link to={`${notePath(token)}${qs}`} className="underline font-medium text-nokael-primary">Print again</Link>
+          {note.editable && <Link to={`${notePath(token)}${qs ? `${qs}&` : '?'}edit=1`} className="underline font-medium text-nokael-primary">Edit list</Link>}
+        </p>
+      )}
+      <SharePin v={v} d={d} token={token} />
+      <PolicyLine v={v} />
+      {!notifyInHead && <NotifyButton v={v} d={d} />}
+      {party === 'booker' && job.payment && <PaymentLine payment={job.payment} jobRef={job.job_ref} />}
+      <Collapsible title="Trip details" icon={<MapPin className="w-4 h-4 text-nokael-accent" />}>
+        <TripTimeline v={v} />
+      </Collapsible>
+      <TopBar v={v} d={d} hideLive />
+    </>
+  );
+}
+
+/** Booker: "Paid · AED 350 · INV-…" as one line; tap for the payment card. */
+function PaymentLine({ payment, jobRef }: { payment: TrackPayment; jobRef: string }) {
   const [open, setOpen] = useState(false);
   if (open) return <PaymentCard payment={payment} jobRef={jobRef} />;
   const state = payment.status === 'paid' ? 'Paid' : payment.status === 'unbilled' ? 'Invoice to follow' : payment.status === 'overdue' ? 'Overdue' : 'Payment due';
   const amount = payment.amount != null ? money(Number(payment.amount), payment.currency) : null;
   return (
     <button type="button" onClick={() => setOpen(true)}
-      className="w-full flex items-center justify-between gap-3 px-1 text-left text-[13px] text-nokael-text-muted">
-      <span className="min-w-0 truncate">
+      className="w-full flex items-center justify-between gap-3 rounded-2xl border border-nokael-border bg-white px-4 min-h-[52px] text-left text-[14px]">
+      <span className="min-w-0 truncate text-nokael-text-muted">
         <span className={`font-semibold ${payment.status === 'paid' ? 'text-nokael-success' : payment.status === 'overdue' ? 'text-red-700' : 'text-nokael-primary'}`}>{state}</span>
         {[amount, payment.invoice_number].filter(Boolean).map(x => ` · ${x}`).join('')}
       </span>
-      <ChevronDown className="w-4 h-4 shrink-0" />
+      <ChevronDown className="w-5 h-5 shrink-0 text-nokael-text-muted" />
     </button>
+  );
+}
+
+export default function BeforeScreen({ v, d, token }: ScreenProps) {
+  const mode = useMode();
+  const reduce = useReducedMotion();
+  const note = useDeliveryNote(v, token);
+  const [contactOpen, setContactOpen] = useState(false);
+  const notifyInHead = !(note && !note.printed_at) && !(v.party === 'sender' && !v.job.sender_ready_at) && d.push.state === 'off';
+
+  // Only the sheet scrolls, as on the live screen.
+  useEffect(() => {
+    document.documentElement.classList.add('track-locked');
+    return () => document.documentElement.classList.remove('track-locked');
+  }, []);
+
+  const areaRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const [areaH, setAreaH] = useState(0);
+  const [headH, setHeadH] = useState(0);
+  useLayoutEffect(() => {
+    const on = () => { setAreaH(areaRef.current?.clientHeight ?? 0); setHeadH(headRef.current?.offsetHeight ?? 0); };
+    on();
+    const ro = new ResizeObserver(on);
+    [areaRef.current, headRef.current].forEach(el => el && ro.observe(el));
+    return () => ro.disconnect();
+  }, [mode]);
+
+  // Phone: the sheet rests at the height of its head (driver card + buttons)
+  // and pulls up to 82 %; it snaps to the nearer of the two on release.
+  const vertical = mode === 'portrait' || mode === 'small';
+  const rest = Math.min(Math.round(areaH * 0.62), headH + 8);
+  const up = Math.max(rest, Math.round(areaH * 0.82));
+  const [open, setOpen] = useState(false);
+  const [dragH, setDragH] = useState<number | null>(null);
+  const g = useRef<{ y: number; h: number; moved: boolean } | null>(null);
+  const sheetH = dragH ?? (open ? up : rest);
+  const transition = reduce || dragH != null ? { duration: 0 } : { type: 'tween' as const, duration: 0.4, ease: [0.32, 0.72, 0, 1] as const };
+
+  const sheetBox = vertical
+    ? { top: `${areaH - sheetH}px`, left: '0%', width: '100%', height: `${sheetH}px` }
+    : mode === 'landscape'
+      ? { top: '0px', left: '50%', width: '50%', height: '100%' }
+      : { top: '16px', left: '16px', width: '420px', height: 'calc(100% - 32px)' };
+  const panelStyle: React.CSSProperties = vertical
+    ? { top: 0, left: 0, right: 0, height: Math.max(0, areaH - sheetH + 24) }
+    : mode === 'landscape' ? { top: 0, left: 0, width: '50%', bottom: 0 } : { top: 0, left: 452, right: 0, bottom: 0 };
+  const shape = mode === 'wide' ? 'rounded-3xl shadow-2xl'
+    : mode === 'landscape' ? 'shadow-[-8px_0_30px_rgba(15,23,42,0.08)]'
+    : 'rounded-t-3xl shadow-[0_-8px_30px_rgba(15,23,42,0.08)]';
+  const panelCompact = vertical && open && dragH == null;
+  const bodyHidden = vertical && !open && dragH == null;
+
+  return (
+    <div ref={areaRef} className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
+      <div className={`absolute ${mode === 'wide' ? 'flex items-center' : ''}`} style={panelStyle}>
+        <div className={mode === 'wide' ? 'w-full max-w-[560px] h-[60%]' : 'h-full'}>
+          <TimePanel v={v} compact={panelCompact} />
+        </div>
+      </div>
+
+      {/* The map's round call button, in the map's corner. */}
+      <button
+        type="button"
+        onClick={() => setContactOpen(true)}
+        aria-label="Call or message dispatch"
+        className="absolute top-3 z-[5] w-11 h-11 rounded-full bg-nokael-primary text-white shadow-md flex items-center justify-center active:scale-95"
+        style={mode === 'landscape' ? { right: 'calc(50% + 12px)' } : { right: 12 }}
+      >
+        <Phone className="w-5 h-5" />
+      </button>
+
+      <motion.div className={`absolute z-10 overflow-hidden bg-nokael-bg ${shape}`} initial={false} animate={sheetBox} transition={transition}>
+        <div className="h-full flex flex-col">
+          <div
+            ref={headRef}
+            className={`shrink-0 px-4 ${vertical ? 'pt-2 touch-none select-none' : 'pt-4'} ${bodyHidden ? 'pb-[max(12px,env(safe-area-inset-bottom))]' : 'pb-3'}`}
+            {...(vertical ? {
+              onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+                if ((e.target as HTMLElement).closest('a,button')) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                g.current = { y: e.clientY, h: sheetH, moved: false };
+              },
+              onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+                const s = g.current;
+                if (!s) return;
+                const dy = e.clientY - s.y;
+                if (!s.moved && Math.abs(dy) < 5) return; // a tap, not a drag (yet)
+                s.moved = true;
+                setDragH(Math.round(Math.min(up, Math.max(rest, s.h - dy))));
+              },
+              onPointerUp: () => {
+                const s = g.current;
+                if (s?.moved && dragH != null) setOpen(dragH > (rest + up) / 2);
+                g.current = null;
+                setDragH(null);
+              },
+              onPointerCancel: () => { g.current = null; setDragH(null); },
+            } : {})}
+          >
+            {vertical && (
+              <button type="button" aria-label={open ? 'Show less' : 'Show more'} aria-expanded={open}
+                onClick={() => setOpen(o => !o)} className="block mx-auto -mt-1 mb-2 py-1.5 px-6">
+                <span className="block w-12 h-1.5 rounded-full bg-slate-400" />
+              </button>
+            )}
+            <SheetHead v={v} d={d} token={token} note={note} />
+          </div>
+          <div className={`track-sheet-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 space-y-4 ${bodyHidden ? 'invisible' : ''}`}>
+            <SheetBody v={v} d={d} token={token} note={note} notifyInHead={notifyInHead} />
+          </div>
+        </div>
+      </motion.div>
+      {contactOpen && <ContactSheet v={v} onClose={() => setContactOpen(false)} />}
+    </div>
   );
 }

@@ -22,7 +22,7 @@ import NoteCard from './NoteCard';
 
 const DriverMap = lazy(() => import('../DriverMap'));
 
-type Mode = 'portrait' | 'small' | 'landscape' | 'wide';
+export type Mode = 'portrait' | 'small' | 'landscape' | 'wide';
 type Box = { top: string; left: string; width: string; height: string };
 
 function modeOf(): Mode {
@@ -32,7 +32,7 @@ function modeOf(): Mode {
   return w <= 359 ? 'small' : 'portrait';
 }
 
-function useMode(): Mode {
+export function useMode(): Mode {
   const [mode, setMode] = useState<Mode>(modeOf);
   useEffect(() => {
     const on = () => setMode(modeOf());

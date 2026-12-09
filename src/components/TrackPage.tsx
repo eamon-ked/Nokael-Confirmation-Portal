@@ -16,6 +16,7 @@ import TopBar from './track/TopBar';
 import StepTracker from './track/StepTracker';
 import BookedScreen from './track/BookedScreen';
 import LiveScreen from './track/LiveScreen';
+import BeforeScreen, { isBeforePickup } from './track/BeforePickup';
 import DeliveredScreen, { ClosedScreen } from './track/DeliveredScreen';
 
 /**
@@ -106,7 +107,8 @@ export default function TrackPage() {
     party, multi: view.multi, curStop: view.curStop, myNextStop: view.myNextStop, otp: view.otp,
     live: view.live, hasDriverPos: view.hasDriverPos, nearLatch: nearLatch.current,
   }) : null;
-  const group = !p ? null : p.phase === 'enroute' || p.phase === 'at_point' ? 'live' : p.phase;
+  // Before pickup is its own app screen (no map yet), framed like the live one.
+  const group = !p ? null : p.phase === 'enroute' || p.phase === 'at_point' ? 'live' : view && isBeforePickup(view, p) ? 'before' : p.phase;
 
   useEffect(() => { if (group) window.scrollTo({ top: 0 }); }, [group]);
 
@@ -137,9 +139,9 @@ export default function TrackPage() {
     );
   }
 
-  const isLive = group === 'live';
+  const isLive = group === 'live' || group === 'before';
   // Test mode uses the real road route when there is a Mapbox key; a straight stand-in only without one.
-  const fake = mock && !mock.loading && isLive && !import.meta.env.VITE_MAPBOX_TOKEN ? mock.mod.fakeRoute(view.job, p.target) : null;
+  const fake = mock && !mock.loading && group === 'live' && !import.meta.env.VITE_MAPBOX_TOKEN ? mock.mod.fakeRoute(view.job, p.target) : null;
   const props = { v: view, d, token };
 
   return (
@@ -155,7 +157,7 @@ export default function TrackPage() {
           transition={{ duration: reduce ? 0 : 0.2 }}
         >
           {isLive ? (
-            <LiveScreen {...props} p={p} fakeRoute={fake} />
+            group === 'before' ? <BeforeScreen {...props} /> : <LiveScreen {...props} p={p} fakeRoute={fake} />
           ) : (
             <main className="max-w-[560px] mx-auto px-4 pt-3 space-y-4">
               <TopBar v={view} d={d} />

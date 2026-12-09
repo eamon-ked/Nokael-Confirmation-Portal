@@ -73,42 +73,29 @@ function TrackingCountdown({ v, opensAt, onOpen, compact }: { v: TrackView; open
   useEffect(() => { const id = requestAnimationFrame(() => setShown(done)); return () => cancelAnimationFrame(id); }, [done]);
 
   const h = Math.floor(left / 3_600_000), m = Math.floor(left % 3_600_000 / 60_000), sec = Math.floor(left % 60_000 / 1000);
-  const boxes: [string, string][] = [[String(h), h === 1 ? 'hr' : 'hrs'], [String(m).padStart(2, '0'), 'min'], [String(sec).padStart(2, '0'), 'sec']];
   const at = formatClock(opensAt);
 
   if (compact) {
     return <p className="text-[15px] text-nokael-text-muted mt-1 tabular-nums">Live tracking in {h ? `${h} h ` : ''}{m} min</p>;
   }
+  const unit = 'text-[14px] font-normal text-nokael-text-muted ml-0.5 mr-2.5 tracking-normal';
   return (
-    <div className="mt-4">
-      <div className="flex gap-2" role="timer" aria-label={`Live tracking starts at ${at}`}>
-        {boxes.map(([n, u]) => (
-          <div key={u} className="w-[68px] rounded-2xl bg-white border border-nokael-border py-2 text-center">
-            <p className="text-[24px] font-bold leading-none text-nokael-primary tabular-nums">{n}</p>
-            <p className="text-[11px] text-nokael-text-muted mt-1">{u}</p>
-          </div>
-        ))}
-      </div>
-      <p className="text-[13px] text-nokael-text-muted mt-2">until live tracking starts at {at}</p>
+    <div className="mt-6">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-nokael-text-muted">Live tracking in</p>
+      <p className="mt-1.5 text-[44px] leading-none font-light tracking-[-0.02em] text-nokael-primary tabular-nums" role="timer" aria-label={`Live tracking starts at ${at}`}>
+        {h > 0 && <>{h}<span className={unit}>h</span></>}
+        {h > 0 ? String(m).padStart(2, '0') : m}<span className={unit}>m</span>
+        {String(sec).padStart(2, '0')}<span className={unit}>s</span>
+      </p>
 
-      <div className="relative mt-6 h-[60px]" aria-hidden>
-        <span className="absolute left-0 top-0 z-[2] w-6 h-6 rounded-full bg-nokael-success text-white flex items-center justify-center">
-          <CheckCircle2 className="w-4 h-4" />
-        </span>
-        <span className="absolute left-3 right-3 top-[10px] h-1 rounded-full bg-slate-200 overflow-hidden">
-          <span className="track-fill block h-full rounded-full" style={{ width: `${shown * 100}%` }} />
-        </span>
-        <span className="absolute right-0 top-0 z-[2] w-6 h-6 rounded-full bg-white border-2 border-nokael-accent flex items-center justify-center">
-          <span className="track-next-dot w-2 h-2 rounded-full bg-nokael-accent" />
-        </span>
-        <span className="absolute left-0 top-8 text-[12px] leading-tight">
-          <b className="block font-semibold text-nokael-primary">Booked</b>
-          <span className="text-nokael-text-muted">{job.driver_id ? 'Driver assigned' : 'Assigning driver'}</span>
-        </span>
-        <span className="absolute right-0 top-8 text-[12px] leading-tight text-right">
-          <b className="block font-semibold text-nokael-primary">Live tracking</b>
-          <span className="text-nokael-text-muted tabular-nums">{at}</span>
-        </span>
+      {/* A fine line from Booked to the moment tracking starts; the dot is now. */}
+      <div className="relative mt-6 h-0.5 rounded-full bg-slate-200" aria-hidden>
+        <span className="track-fill absolute inset-y-0 left-0 rounded-full overflow-hidden" style={{ width: `${shown * 100}%` }} />
+        <span className="track-edge absolute top-1/2 w-2 h-2 -mt-1 -ml-1 rounded-full bg-nokael-primary" style={{ left: `${shown * 100}%` }} />
+      </div>
+      <div className="mt-2.5 flex justify-between text-[12px] text-nokael-text-muted" aria-hidden>
+        <span><b className="font-semibold text-nokael-primary">Booked</b> ✓</span>
+        <span>Live tracking · <b className="font-semibold text-nokael-primary tabular-nums">{at}</b></span>
       </div>
     </div>
   );

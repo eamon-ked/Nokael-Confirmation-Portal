@@ -52,12 +52,75 @@ const until = (ms: number) => {
   return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
 };
 
+/**
+ * Countdown to the moment the client starts seeing the driver's location
+ * (tracking_opens_at), and a bar from Booked to that moment. The bar's length
+ * is the share of booking → tracking start that has passed; it ends there
+ * because that is when this screen turns into the live screen.
+ */
+function TrackingCountdown({ v, opensAt, onOpen, compact }: { v: TrackView; opensAt: string; onOpen: () => void; compact: boolean }) {
+  const now = useNow(1000);
+  const { job } = v;
+  const end = new Date(opensAt).getTime();
+  const start = new Date(job.created_at).getTime();
+  const left = Math.max(0, end - now);
+  const done = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 1;
+  // Ask for fresh data when the time comes: the driver's location only arrives then.
+  const fired = useRef(false);
+  useEffect(() => { if (left === 0 && !fired.current) { fired.current = true; onOpen(); } }, [left, onOpen]);
+  // The bar grows from empty on first show, then follows the clock.
+  const [shown, setShown] = useState(0);
+  useEffect(() => { const id = requestAnimationFrame(() => setShown(done)); return () => cancelAnimationFrame(id); }, [done]);
+
+  const h = Math.floor(left / 3_600_000), m = Math.floor(left % 3_600_000 / 60_000), sec = Math.floor(left % 60_000 / 1000);
+  const boxes: [string, string][] = [[String(h), h === 1 ? 'hr' : 'hrs'], [String(m).padStart(2, '0'), 'min'], [String(sec).padStart(2, '0'), 'sec']];
+  const at = formatClock(opensAt);
+
+  if (compact) {
+    return <p className="text-[15px] text-nokael-text-muted mt-1 tabular-nums">Live tracking in {h ? `${h} h ` : ''}{m} min</p>;
+  }
+  return (
+    <div className="mt-4">
+      <div className="flex gap-2" role="timer" aria-label={`Live tracking starts at ${at}`}>
+        {boxes.map(([n, u]) => (
+          <div key={u} className="w-[68px] rounded-2xl bg-white border border-nokael-border py-2 text-center">
+            <p className="text-[24px] font-bold leading-none text-nokael-primary tabular-nums">{n}</p>
+            <p className="text-[11px] text-nokael-text-muted mt-1">{u}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[13px] text-nokael-text-muted mt-2">until live tracking starts at {at}</p>
+
+      <div className="relative mt-6 h-[60px]" aria-hidden>
+        <span className="absolute left-0 top-0 z-[2] w-6 h-6 rounded-full bg-nokael-success text-white flex items-center justify-center">
+          <CheckCircle2 className="w-4 h-4" />
+        </span>
+        <span className="absolute left-3 right-3 top-[10px] h-1 rounded-full bg-slate-200 overflow-hidden">
+          <span className="track-fill block h-full rounded-full" style={{ width: `${shown * 100}%` }} />
+        </span>
+        <span className="absolute right-0 top-0 z-[2] w-6 h-6 rounded-full bg-white border-2 border-nokael-accent flex items-center justify-center">
+          <span className="track-next-dot w-2 h-2 rounded-full bg-nokael-accent" />
+        </span>
+        <span className="absolute left-0 top-8 text-[12px] leading-tight">
+          <b className="block font-semibold text-nokael-primary">Booked</b>
+          <span className="text-nokael-text-muted">{job.driver_id ? 'Driver assigned' : 'Assigning driver'}</span>
+        </span>
+        <span className="absolute right-0 top-8 text-[12px] leading-tight text-right">
+          <b className="block font-semibold text-nokael-primary">Live tracking</b>
+          <span className="text-nokael-text-muted tabular-nums">{at}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** In place of the map: what happens when, and where. */
-function TimePanel({ v, compact }: { v: TrackView; compact: boolean }) {
+function TimePanel({ v, compact, onOpen }: { v: TrackView; compact: boolean; onOpen: () => void }) {
   const now = useNow();
   const { job } = v;
-  const recipient = v.party === 'recipient';
   const pickupStart = job.pickup_window_start ?? job.scheduled_pickup_at ?? null;
+  // The recipient sees their delivery window; without one, the pickup window (it is the only time there is).
+  const recipient = v.party === 'recipient' && !!(job.delivery_window_start || job.delivery_window_end);
   const w = recipient
     ? { start: job.delivery_window_start ?? null, end: job.delivery_window_end ?? null }
     : { start: pickupStart, end: job.pickup_window_end ?? null };
@@ -74,6 +137,8 @@ function TimePanel({ v, compact }: { v: TrackView; compact: boolean }) {
     : endMs && now < endMs ? `Window open, until ${time(w.end!)}`
     : 'Dispatch will keep you updated';
 
+  // Counting down while tracking hasn't opened; after that (no GPS yet) the old line.
+  const counting = !v.live && !!job.tracking_opens_at && new Date(job.tracking_opens_at).getTime() > now - 60_000;
   const pill = !job.driver_id
     ? pickupStart ? `Driver assigned before ${time(pickupStart)}` : 'Driver being assigned'
     : v.live ? `Live map appears once ${v.driverFirst || 'your driver'} starts moving`
@@ -84,7 +149,9 @@ function TimePanel({ v, compact }: { v: TrackView; compact: boolean }) {
       <div className="px-5 pt-5 pr-16">
         <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-nokael-text-muted">{eyebrow}</p>
         <h1 className={`${compact ? 'text-[26px]' : 'text-[34px]'} font-bold tracking-[-0.02em] text-nokael-primary leading-[1.1] mt-1 tabular-nums`}>{big}</h1>
-        <p className="text-[15px] text-nokael-text-muted mt-1">{sub}</p>
+        {counting
+          ? <TrackingCountdown v={v} opensAt={job.tracking_opens_at!} onOpen={onOpen} compact={compact} />
+          : <p className="text-[15px] text-nokael-text-muted mt-1">{sub}</p>}
         {!compact && (
           <>
             <ol className="mt-5 space-y-3" aria-label="Route">
@@ -97,7 +164,7 @@ function TimePanel({ v, compact }: { v: TrackView; compact: boolean }) {
                 <span className="min-w-0 truncate">{shortPlace(job.delivery_location, job.delivery_emirate)}</span>
               </li>
             </ol>
-            {pill && (
+            {!counting && pill && (
               <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-white border border-nokael-border px-3 py-1.5 text-[13px] text-nokael-text-muted">
                 <MapIcon className="w-4 h-4 shrink-0" /> {pill}
               </p>
@@ -243,7 +310,7 @@ export default function BeforeScreen({ v, d, token }: ScreenProps) {
     <div ref={areaRef} className="relative flex-1 min-h-0 overflow-hidden bg-slate-100">
       <div className={`absolute ${mode === 'wide' ? 'flex items-center' : ''}`} style={panelStyle}>
         <div className={mode === 'wide' ? 'w-full max-w-[560px] h-[60%]' : 'h-full'}>
-          <TimePanel v={v} compact={panelCompact} />
+          <TimePanel v={v} compact={panelCompact} onOpen={d.refetch} />
         </div>
       </div>
 

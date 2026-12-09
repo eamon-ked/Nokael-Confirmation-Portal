@@ -1,5 +1,6 @@
 import { Clock, KeyRound } from 'lucide-react';
 import { formatClock } from '@/src/lib/utils';
+import { shortPlace } from '@/src/lib/place';
 import CustodyTimeline from '../CustodyTimeline';
 import {
   CallButtons, Card, CodeUsedNote, Collapsible, DispatchRow, DriverRow, NotifyButton, OwnCodeRow, PolicyLine, ReadyButton,
@@ -7,7 +8,8 @@ import {
 } from './common';
 import { BookerCodes, PaymentCard, WaitTimer } from './parts';
 import type { PhaseInfo } from './phase';
-import NoteCard from './NoteCard';
+import NoteCard, { useDeliveryNote } from './NoteCard';
+import { GetReady, PaymentLine, WhatNext, useBeforeHero } from './BeforePickup';
 
 /** Booked, or tracking not open yet: no map — there is nothing to track. */
 export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: PhaseInfo }) {
@@ -17,10 +19,46 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
     ? `Tracking is open. Live location appears once ${v.driverFirst || 'your driver'} starts moving.`
     // The card below says when tracking starts, so the line under the title doesn't repeat it.
     : job.driver_id && !v.live && job.tracking_opens_at && !v.multi
-      ? `${v.driverFirst || 'Your driver'} will collect from ${job.pickup_location}.`
+      ? `${v.driverFirst || 'Your driver'} will collect from ${shortPlace(job.pickup_location, job.pickup_emirate)}.`
       : v.sub;
   // The recipient's code waits until the driver is close to them (it is in Trip details).
   const recipientEarly = !v.multi && v.party === 'recipient';
+
+  // One-way jobs before the driver reaches pickup: when, get ready, what happens next.
+  const before = !v.multi && v.isActive && v.stage <= 1 && !job.driver_arrived_pickup_at && !v.waitingNow && !openNoGps;
+  const hero = useBeforeHero(v);
+  const note = useDeliveryNote(v, token);
+  if (before) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-[28px] font-bold tracking-[-0.02em] text-nokael-primary leading-tight">{hero?.title ?? v.title}</h1>
+          <p className="text-[15px] text-nokael-text-muted mt-1">{hero?.sub ?? sub}</p>
+        </div>
+
+        <GetReady v={v} d={d} token={token} note={note} />
+
+        {v.party === 'booker' && (
+          <BookerCodes job={job} stage={v.stage} copied={d.copied} onCopy={d.copy} collapsible activeKey={null} />
+        )}
+        {recipientEarly && v.showOtpCard && (
+          <Collapsible title="Your delivery code" icon={<KeyRound className="w-4 h-4 text-nokael-accent" />}>
+            <OwnCodeRow v={v} d={d} amber bare />
+          </Collapsible>
+        )}
+
+        <WhatNext v={v} hasNote={!!note} />
+
+        {job.driver_id && <Card><DriverRow v={v} /></Card>}
+        {v.party === 'booker' && job.payment && <PaymentLine payment={job.payment} jobRef={job.job_ref} />}
+
+        <Collapsible title="Trip details">
+          <TripTimeline v={v} />
+        </Collapsible>
+        <DispatchRow v={v} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -72,7 +110,7 @@ export default function BookedScreen({ v, d, token, p }: ScreenProps & { p: Phas
         </Collapsible>
       )}
 
-      <Card><CustodyTimeline job={job} compact /></Card>
+      {(v.multi || job.driver_arrived_pickup_at) && <Card><CustodyTimeline job={job} compact /></Card>}
       {v.live && v.driver?.phone ? <CallButtons v={v} /> : <DispatchRow v={v} />}
     </div>
   );

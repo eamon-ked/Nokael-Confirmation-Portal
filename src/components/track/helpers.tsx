@@ -3,6 +3,7 @@
 import { Phone } from 'lucide-react';
 import { formatClock, formatUAETime, formatWindow } from '@/src/lib/utils';
 import { Job, TrackStop, isStopJob } from '@/src/types';
+import { shortPlace } from '@/src/lib/place';
 
 export type Party = 'sender' | 'recipient' | 'booker';
 
@@ -57,12 +58,12 @@ export function headline(job: Job, stage: number, party: Party): { title: string
     case 4:
       return { title: 'Delivered', sub: `Received ${formatUAETime(job.client_delivery_at || job.driver_delivery_at)}. Your custody certificate is ready.` };
     case 3:
-      return { title: 'Driver has arrived', sub: `At ${job.delivery_location}. ${party === 'recipient' ? 'Have your code ready.' : 'Handover to recipient in progress.'}` };
+      return { title: 'Driver has arrived', sub: `At ${shortPlace(job.delivery_location, job.delivery_emirate)}. ${party === 'recipient' ? 'Have your code ready.' : 'Handover to recipient in progress.'}` };
     case 2:
-      return { title: 'On the way', sub: `Collected ${formatUAETime(job.driver_pickup_at || job.client_pickup_at)}, heading to ${job.delivery_location}.` };
+      return { title: 'On the way', sub: `Collected ${formatUAETime(job.driver_pickup_at || job.client_pickup_at)}, heading to ${shortPlace(job.delivery_location, job.delivery_emirate)}.` };
     case 1:
       if (job.driver_arrived_pickup_at) {
-        return { title: 'Driver at pickup', sub: `Arrived at ${job.pickup_location}. ${party === 'sender' ? 'Hand over the package with your code.' : 'Collection in progress.'}` };
+        return { title: 'Driver at pickup', sub: `Arrived at ${shortPlace(job.pickup_location, job.pickup_emirate)}. ${party === 'sender' ? 'Hand over the package with your code.' : 'Collection in progress.'}` };
       }
       if (!trackingOpen(job, stage)) {
         return {
@@ -70,7 +71,7 @@ export function headline(job: Job, stage: number, party: Party): { title: string
           sub: `Live tracking starts ${formatClock(job.tracking_opens_at!)}, an hour before ${party === 'sender' ? 'your pickup window' : 'pickup'}.`,
         };
       }
-      return { title: 'Driver on the way to pickup', sub: `Heading to ${job.pickup_location}, ${job.pickup_emirate}.` };
+      return { title: 'Driver on the way to pickup', sub: `Heading to ${shortPlace(job.pickup_location, job.pickup_emirate)}.` };
     default: {
       const pickupWindow = formatWindow(job.pickup_window_start, job.pickup_window_end);
       return {
@@ -108,7 +109,7 @@ export function stopHeadline(job: Job): { title: string; sub: string } {
       sub: `Last handover ${formatUAETime(last?.handed_at)}. Your custody certificate is ready.`,
     };
   }
-  const where = cur.address;
+  const where = shortPlace(cur.address, cur.emirate);
   if (cur.arrived_at) {
     return {
       title: `Driver at stop ${cur.seq} of ${total}`,

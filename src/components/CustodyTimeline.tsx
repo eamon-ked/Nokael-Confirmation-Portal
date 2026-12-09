@@ -2,6 +2,7 @@ import type { ElementType } from 'react';
 import { CheckCircle2, Circle, MapPin, Package, ShieldCheck, Truck } from 'lucide-react';
 import { Job, isStopJob } from '@/src/types';
 import { formatUAETime } from '@/src/lib/utils';
+import { shortPlace } from '@/src/lib/place';
 
 /**
  * Real Chain of Custody timeline — every node is backed by an actual
@@ -24,17 +25,17 @@ function buildMilestones(job: Job): Milestone[] {
   // Multi-stop / round trip: one custody handover per stop, in order.
   if (isStopJob(job)) {
     return [
-      { key: 'created', label: 'Manifest Logged', detail: `${job.stops!.length} stops${job.job_kind === 'round_trip' ? ', round trip' : ''}`, timestamp: job.created_at, icon: Package },
+      { key: 'created', label: 'Booked', detail: `${job.stops!.length} stops${job.job_kind === 'round_trip' ? ', round trip' : ''}`, timestamp: job.created_at, icon: Package },
       ...job.stops!.map((s): Milestone => ({
         key: `stop-${s.seq}`,
         label: s.skipped_at && !s.handed_at
-          ? `Stop ${s.seq} — Not Visited`
-          : `Stop ${s.seq} — Custody ${s.kind === 'pickup' ? 'Transferred to Courier' : 'Transferred to Recipient'}`,
+          ? `Stop ${s.seq} · Not visited`
+          : `Stop ${s.seq} · Handed to ${s.kind === 'pickup' ? 'driver' : 'recipient'}`,
         detail: [
           s.address,
           s.skipped_at && !s.handed_at ? 'job ended early by operations' : null,
-          s.arrived_at ? `courier arrived ${formatUAETime(s.arrived_at)}` : null,
-          s.handed_at ? (s.method === 'ops_override' ? 'confirmed by operations' : 'verified with a one-time code') : null,
+          s.arrived_at ? `driver arrived ${formatUAETime(s.arrived_at)}` : null,
+          s.handed_at ? (s.method === 'ops_override' ? 'confirmed by dispatch' : 'code checked') : null,
         ].filter(Boolean).join(' · '),
         timestamp: s.handed_at,
         icon: s.kind === 'pickup' ? Truck : ShieldCheck,
@@ -44,52 +45,52 @@ function buildMilestones(job: Job): Milestone[] {
   return [
     {
       key: 'created',
-      label: 'Manifest Logged',
-      detail: `${job.pickup_location}, ${job.pickup_emirate}`,
+      label: 'Booked',
+      detail: `${shortPlace(job.pickup_location, job.pickup_emirate)} to ${shortPlace(job.delivery_location, job.delivery_emirate)}`,
       timestamp: job.created_at,
       icon: Package,
     },
     {
       key: 'sender_ready',
-      label: 'Package Ready at Origin',
-      detail: 'Sender confirmed the bundle is prepared for collection',
+      label: 'Sender marked ready',
+      detail: job.sender_ready_at ? 'The package is ready for collection' : 'The sender taps "My package is ready" on their link',
       timestamp: job.sender_ready_at,
       icon: CheckCircle2,
     },
     {
       key: 'driver_arrived_pickup',
-      label: 'Courier Arrived — Pickup',
-      detail: `Reached ${job.pickup_location}`,
+      label: 'Driver arrived at pickup',
+      detail: shortPlace(job.pickup_location, job.pickup_emirate),
       timestamp: job.driver_arrived_pickup_at,
       icon: MapPin,
     },
     {
       key: 'pickup_handover',
-      label: 'Custody Transferred to Courier',
+      label: 'Handed to driver',
       // driver_only jobs are a single handshake: the driver enters the sender's code.
       detail: job.confirmation_mode === 'driver_only' && job.driver_pickup_at
-        ? "Verified with the sender's code"
+        ? "Sender's code checked by the driver"
         : job.client_pickup_at && job.driver_pickup_at
-        ? 'Verified by both sender and courier codes'
-        : 'Awaiting two-sided code verification',
+        ? 'Codes checked by the sender and the driver'
+        : 'The sender and the driver check each other\'s code',
       timestamp: job.driver_pickup_at || job.client_pickup_at,
       icon: Truck,
     },
     {
       key: 'driver_arrived_delivery',
-      label: 'Courier Arrived — Destination',
-      detail: `Reached ${job.delivery_location}`,
+      label: 'Driver arrived at drop-off',
+      detail: shortPlace(job.delivery_location, job.delivery_emirate),
       timestamp: job.driver_arrived_delivery_at,
       icon: MapPin,
     },
     {
       key: 'delivery_handover',
-      label: 'Custody Transferred to Recipient',
+      label: 'Handed to recipient',
       detail: job.confirmation_mode === 'driver_only' && job.driver_delivery_at
-        ? "Verified with the recipient's code"
+        ? "Recipient's code checked by the driver"
         : job.client_delivery_at && job.driver_delivery_at
-        ? 'Verified by both courier and recipient codes'
-        : 'Awaiting two-sided code verification',
+        ? 'Codes checked by the driver and the recipient'
+        : 'The driver and the recipient check each other\'s code',
       timestamp: job.client_delivery_at || job.driver_delivery_at,
       icon: ShieldCheck,
     },

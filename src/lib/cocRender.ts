@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { withEmirate } from './place';
 import { useArabic, type ArabicFonts } from './pdfArabic';
 
 // ==========================================
@@ -266,9 +267,6 @@ async function fetchLogo(url: string): Promise<CocContext['logo']> {
   }
 }
 
-/** "Abu Dhabi, …, Abu Dhabi" → the address once; the emirate only when it's not already in it. */
-const withEmirate = (address: string, emirate?: string | null) =>
-  !emirate || address.toLowerCase().includes(emirate.toLowerCase()) ? address : `${address}, ${emirate}`;
 
 /** "same_day" → "Same Day". */
 const titleCase = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -587,7 +585,7 @@ export function renderCocPdf(job: CocJobData, driver: DriverContact | null, pod:
     fix?.method === 'ops_override' ? `Confirmed by ${brand} operations` : codeText;
   type Event = { label: string; at?: string | null; note: string; fix?: PodFix | null; address?: [number | null | undefined, number | null | undefined]; skipped?: boolean; wait?: CocWait };
   const events: Event[] = multi ? [
-    { label: 'Job booked', at: job.created_at, note: `Manifest logged with ${brand} dispatch` },
+    { label: 'Booked', at: job.created_at, note: `Booked with ${brand} dispatch` },
     ...stops.map((st): Event => {
       const fix = stopFix(st);
       const who = st.contact_name || st.company;
@@ -601,7 +599,7 @@ export function renderCocPdf(job: CocJobData, driver: DriverContact | null, pod:
         };
       }
       return {
-        label: `Stop ${st.seq} · ${st.kind === 'pickup' ? 'Custody to driver' : 'Custody to recipient'}${who ? ` (${who})` : ''}`,
+        label: `Stop ${st.seq} · ${st.kind === 'pickup' ? 'Handed to driver' : 'Handed to recipient'}${who ? ` (${who})` : ''}`,
         at: st.handed_at,
         note: `${st.address}${arrived} · ${fix?.method === 'ops_override' || st.method === 'ops_override'
           ? `Confirmed by ${brand} operations` : 'Verified by one-time code'}`,
@@ -611,19 +609,19 @@ export function renderCocPdf(job: CocJobData, driver: DriverContact | null, pod:
       };
     }),
   ] : [
-    { label: 'Job booked', at: job.created_at, note: `Manifest logged with ${brand} dispatch` },
-    { label: 'Package ready at origin', at: job.sender_ready_at, note: 'Sender confirmed package prepared' },
+    { label: 'Booked', at: job.created_at, note: `Booked with ${brand} dispatch` },
+    { label: 'Sender marked ready', at: job.sender_ready_at, note: 'Sender confirmed the package was ready for collection' },
     { label: 'Driver arrived at pickup', at: job.driver_arrived_pickup_at, note: withEmirate(job.pickup_location, job.pickup_emirate), wait: legWait('pickup') },
     {
-      label: 'Custody transferred to driver',
+      label: 'Handed to driver',
       at: pickedAt,
       note: verifiedBy(pickupFix, 'Handover verified by one-time code'),
       fix: pickupFix,
       address: [job.pickup_lat, job.pickup_lng],
     },
-    { label: 'Driver arrived at destination', at: job.driver_arrived_delivery_at, note: withEmirate(job.delivery_location, job.delivery_emirate), wait: legWait('dropoff') },
+    { label: 'Driver arrived at drop-off', at: job.driver_arrived_delivery_at, note: withEmirate(job.delivery_location, job.delivery_emirate), wait: legWait('dropoff') },
     {
-      label: 'Custody transferred to recipient',
+      label: 'Handed to recipient',
       at: deliveredAt,
       note: verifiedBy(deliveryFix, 'Receipt verified by one-time code'),
       fix: deliveryFix,

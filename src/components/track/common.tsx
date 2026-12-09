@@ -10,6 +10,7 @@ import { formatUAETime, formatWindow } from '@/src/lib/utils';
 import { orgBrand, orgDispatchNumber } from '@/src/lib/org';
 import { finishedWaits, money, waitForLeg, waitForStop, waitedText, waitPlace, waitView } from '@/src/lib/waiting';
 import ShareLocation from '../ShareLocation';
+import { shortPlace, withEmirate } from '@/src/lib/place';
 import type { TrackData } from './useTrackJob';
 import type { TrackView } from './model';
 import { ActionButton, tel, wa } from './helpers';
@@ -261,7 +262,7 @@ export function CodeCard({ v, d }: { v: TrackView; d: TrackData }) {
 }
 
 /** The viewer's code, small, before the driver is near (sender, stop parties). */
-export function OwnCodeRow({ v, d, amber, bare }: { v: TrackView; d: TrackData; amber?: boolean; bare?: boolean }) {
+export function OwnCodeRow({ v, d, amber, bare, noLabel }: { v: TrackView; d: TrackData; amber?: boolean; bare?: boolean; noLabel?: boolean }) {
   const [shown, setShown] = useState(true);
   if (!v.otp) return null;
   const Wrap = bare ? 'div' : Card;
@@ -269,8 +270,8 @@ export function OwnCodeRow({ v, d, amber, bare }: { v: TrackView; d: TrackData; 
     <Wrap className="space-y-2.5">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-nokael-primary"><Key className="w-4 h-4 text-nokael-accent" /> {codeLabel(v)}</p>
-          <p className="font-mono text-2xl font-bold tracking-[0.3em] text-nokael-primary mt-1 select-text">{shown ? v.otp : '••••'}</p>
+          {!noLabel && <p className="flex items-center gap-1.5 text-sm font-semibold text-nokael-primary"><Key className="w-4 h-4 text-nokael-accent" /> {codeLabel(v)}</p>}
+          <p className={`font-mono text-2xl font-bold tracking-[0.3em] text-nokael-primary select-text${noLabel ? '' : ' mt-1'}`}>{shown ? v.otp : '••••'}</p>
         </div>
         <CodeButtons code={v.otp} d={d} shown={shown} setShown={setShown} />
       </div>
@@ -441,7 +442,8 @@ export function Collapsible({ title, icon, children, defaultOpen = false }: { ti
 export function TripTimeline({ v }: { v: TrackView }) {
   const { job, multi, stops, curStop, party, isActive, closed } = v;
   const windowFor = (label: string) => v.windows.find(w => w.label === label)?.value;
-  type Point = { key: string; kind: string; mine?: boolean; place: string; meta: (string | null | undefined)[]; dot: 'done' | 'now' | 'next'; num?: number };
+  const [open, setOpen] = useState<string | null>(null);
+  type Point = { key: string; kind: string; mine?: boolean; place: string; full: string; meta: (string | null | undefined)[]; dot: 'done' | 'now' | 'next'; num?: number };
   const points: Point[] = multi
     ? stops.map(s => {
         const w = waitForStop(job, s.id);
@@ -450,7 +452,7 @@ export function TripTimeline({ v }: { v: TrackView }) {
           kind: s.kind === 'pickup' ? 'Pickup' : 'Drop-off',
           mine: s.mine,
           num: s.seq,
-          place: `${s.address}${s.emirate ? `, ${s.emirate}` : ''}`,
+          place: shortPlace(s.address, s.emirate), full: withEmirate(s.address, s.emirate),
           dot: s.handed_at ? 'done' : s.id === curStop?.id && isActive ? 'now' : 'next',
           meta: [
             s.mine || party === 'booker' ? s.contact_name || s.company : s.company, s.item_note,
@@ -464,13 +466,13 @@ export function TripTimeline({ v }: { v: TrackView }) {
       })
     : [
         {
-          key: 'from', kind: 'From', place: `${job.pickup_location}, ${job.pickup_emirate}`,
+          key: 'from', kind: 'From', place: shortPlace(job.pickup_location, job.pickup_emirate), full: withEmirate(job.pickup_location, job.pickup_emirate),
           dot: v.collected ? 'done' : isActive ? 'now' : 'next',
           meta: [job.sender_name, !closed ? windowFor('Pickup window') && `Window ${windowFor('Pickup window')}` : null,
             (() => { const w = waitForLeg(job, 'pickup'); return w ? waitedText(w) : null; })()],
         },
         {
-          key: 'to', kind: 'To', place: `${job.delivery_location}, ${job.delivery_emirate}`,
+          key: 'to', kind: 'To', place: shortPlace(job.delivery_location, job.delivery_emirate), full: withEmirate(job.delivery_location, job.delivery_emirate),
           dot: job.status === 'completed' ? 'done' : v.collected && isActive ? 'now' : 'next',
           meta: [job.recipient_name, !closed ? windowFor('Delivery window') && `Window ${windowFor('Delivery window')}` : null,
             (() => { const w = waitForLeg(job, 'dropoff'); return w ? waitedText(w) : null; })()],
@@ -489,7 +491,12 @@ export function TripTimeline({ v }: { v: TrackView }) {
             </span>
             <div className="min-w-0">
               <p className="info-label !mb-0.5">{p.kind}{p.mine && <span className="ml-1.5 text-nokael-accent">· your stop</span>}</p>
-              <p className="info-value">{p.place}</p>
+              {/* The short name; tap for the full address. */}
+              <button type="button" onClick={() => setOpen(o => (o === p.key ? null : p.key))} aria-expanded={open === p.key}
+                className="info-value text-left w-full">
+                {open === p.key && p.full !== p.place ? p.full : p.place}
+                {p.full !== p.place && open !== p.key && <ChevronDown className="inline w-3.5 h-3.5 ml-1 text-nokael-text-muted align-[-2px]" />}
+              </button>
               <p className="text-[12px] text-nokael-text-muted">{p.meta.filter(Boolean).join(' · ')}</p>
             </div>
           </li>

@@ -1,10 +1,10 @@
 import { Check } from 'lucide-react';
-import { formatClock } from '@/src/lib/utils';
+import { formatClock, formatWindow } from '@/src/lib/utils';
 import type { TrackView } from './model';
 import type { PhaseInfo } from './phase';
 
 /**
- * Booked · Collected · Arriving · Delivered, as dots on a line. Multi-stop jobs
+ * Booked · Handed over · On the way · Delivered, as dots on a line. Multi-stop jobs
  * keep one segment per stop instead.
  */
 export default function StepTracker({ v, p }: { v: TrackView; p: PhaseInfo }) {
@@ -30,19 +30,24 @@ export default function StepTracker({ v, p }: { v: TrackView; p: PhaseInfo }) {
     );
   }
 
-  const arriving = v.stage >= 3 || (p.leg === 'drop' && p.phase === 'at_point');
+  // The step the job is on is blue; a step only turns blue once it has started
+  // (driver at pickup, collected, at drop-off), never just because it is next.
+  const atPickup = v.stage === 1 && (!!job.driver_arrived_pickup_at || (p.leg === 'pickup' && p.phase === 'at_point'));
+  const atDrop = v.stage >= 3 || (p.leg === 'drop' && p.phase === 'at_point');
+  const pickupWhen = formatWindow(job.pickup_window_start, job.pickup_window_end)
+    || (job.scheduled_pickup_at ? formatClock(job.scheduled_pickup_at) : '');
   const steps = [
-    { label: 'Booked', done: true, at: job.created_at, sub: job.driver_id && v.stage < 2 ? 'Driver assigned' : null },
-    { label: 'Collected', done: v.stage >= 2, at: job.driver_pickup_at || job.client_pickup_at },
-    { label: 'Arriving', done: arriving, at: job.driver_arrived_delivery_at },
-    { label: 'Delivered', done: v.stage >= 4, at: job.client_delivery_at || job.driver_delivery_at },
+    { label: 'Booked', done: true, cur: false, at: job.created_at, sub: job.driver_id && v.stage < 2 ? 'Driver assigned' : null },
+    { label: 'Handed over', done: v.stage >= 2, cur: atPickup, at: job.driver_pickup_at || job.client_pickup_at,
+      sub: v.stage < 2 && !atPickup ? pickupWhen || null : atPickup ? 'Driver at pickup' : null },
+    { label: 'On the way', done: atDrop, cur: v.stage === 2 && !atDrop, at: job.driver_arrived_delivery_at, sub: null },
+    { label: 'Delivered', done: v.stage >= 4, cur: atDrop && v.stage < 4, at: job.client_delivery_at || job.driver_delivery_at, sub: null },
   ];
-  const current = v.isActive ? steps.findIndex(s => !s.done) : -1;
 
   return (
     <ol className="grid grid-cols-4" aria-label="Delivery progress">
       {steps.map((s, i) => {
-        const isCur = i === current;
+        const isCur = v.isActive && s.cur && !s.done;
         return (
           <li key={s.label} className="relative flex flex-col items-center text-center" aria-current={isCur ? 'step' : undefined}>
             {i > 0 && (

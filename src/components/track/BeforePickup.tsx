@@ -76,13 +76,13 @@ function TrackingCountdown({ v, opensAt, onOpen, compact }: { v: TrackView; open
   const at = formatClock(opensAt);
 
   if (compact) {
-    return <p className="text-[15px] text-nokael-text-muted mt-1 tabular-nums">Live tracking in {h ? `${h} h ` : ''}{m} min</p>;
+    return <p className="text-[15px] text-nokael-text-muted mt-1 tabular-nums">See your driver in {h ? `${h} h ` : ''}{m} min</p>;
   }
   const unit = 'text-[14px] font-normal text-nokael-text-muted ml-0.5 mr-2.5 tracking-normal';
   return (
     <div className="mt-6">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-nokael-text-muted">Live tracking in</p>
-      <p className="mt-1.5 text-[44px] leading-none font-light tracking-[-0.02em] text-nokael-primary tabular-nums" role="timer" aria-label={`Live tracking starts at ${at}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-nokael-text-muted">See where your driver is in</p>
+      <p className="mt-1.5 text-[44px] leading-none font-light tracking-[-0.02em] text-nokael-primary tabular-nums" role="timer" aria-label={`See where your driver is from ${at}`}>
         {h > 0 && <>{h}<span className={unit}>h</span></>}
         {h > 0 ? String(m).padStart(2, '0') : m}<span className={unit}>m</span>
         {String(sec).padStart(2, '0')}<span className={unit}>s</span>
@@ -103,8 +103,8 @@ function TrackingCountdown({ v, opensAt, onOpen, compact }: { v: TrackView; open
           <span className="text-nokael-text-muted">{job.driver_id ? 'Driver assigned' : 'Assigning driver'}</span>
         </span>
         <span className="absolute right-0 top-8 text-[12px] leading-tight text-right">
-          <b className="block font-semibold text-nokael-primary">Live tracking</b>
-          <span className="text-nokael-text-muted tabular-nums">{at}</span>
+          <b className="block font-semibold text-nokael-primary">Driver's location</b>
+          <span className="text-nokael-text-muted tabular-nums">from {at}</span>
         </span>
       </div>
     </div>
@@ -138,8 +138,8 @@ function TimePanel({ v, compact, onOpen }: { v: TrackView; compact: boolean; onO
   const counting = !v.live && !!job.tracking_opens_at && new Date(job.tracking_opens_at).getTime() > now - 60_000;
   const pill = !job.driver_id
     ? pickupStart ? `Driver assigned before ${time(pickupStart)}` : 'Driver being assigned'
-    : v.live ? `Live map appears once ${v.driverFirst || 'your driver'} starts moving`
-    : job.tracking_opens_at ? `Live map opens at ${formatClock(job.tracking_opens_at)}` : null;
+    : v.live ? `${v.driverFirst ? `${v.driverFirst}'s` : 'Your driver’s'} location appears here once the drive starts`
+    : job.tracking_opens_at ? `See where your driver is from ${formatClock(job.tracking_opens_at)}` : null;
 
   return (
     <div className="relative h-full">

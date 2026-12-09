@@ -88,14 +88,24 @@ function TrackingCountdown({ v, opensAt, onOpen, compact }: { v: TrackView; open
         {String(sec).padStart(2, '0')}<span className={unit}>s</span>
       </p>
 
-      {/* A fine line from Booked to the moment tracking starts; the dot is now. */}
-      <div className="relative mt-6 h-0.5 rounded-full bg-slate-200" aria-hidden>
-        <span className="track-fill absolute inset-y-0 left-0 rounded-full overflow-hidden" style={{ width: `${shown * 100}%` }} />
-        <span className="track-edge absolute top-1/2 w-2 h-2 -mt-1 -ml-1 rounded-full bg-nokael-primary" style={{ left: `${shown * 100}%` }} />
-      </div>
-      <div className="mt-2.5 flex justify-between text-[12px] text-nokael-text-muted" aria-hidden>
-        <span><b className="font-semibold text-nokael-primary">Booked</b> ✓</span>
-        <span>Live tracking · <b className="font-semibold text-nokael-primary tabular-nums">{at}</b></span>
+      <div className="relative mt-6 h-[60px]" aria-hidden>
+        <span className="absolute left-0 top-0 z-[2] w-6 h-6 rounded-full bg-nokael-success text-white flex items-center justify-center">
+          <CheckCircle2 className="w-4 h-4" />
+        </span>
+        <span className="absolute left-3 right-3 top-[10px] h-1 rounded-full bg-slate-200 overflow-hidden">
+          <span className="track-fill block h-full rounded-full" style={{ width: `${shown * 100}%` }} />
+        </span>
+        <span className="absolute right-0 top-0 z-[2] w-6 h-6 rounded-full bg-white border-2 border-nokael-accent flex items-center justify-center">
+          <span className="track-next-dot w-2 h-2 rounded-full bg-nokael-accent" />
+        </span>
+        <span className="absolute left-0 top-8 text-[12px] leading-tight">
+          <b className="block font-semibold text-nokael-primary">Booked</b>
+          <span className="text-nokael-text-muted">{job.driver_id ? 'Driver assigned' : 'Assigning driver'}</span>
+        </span>
+        <span className="absolute right-0 top-8 text-[12px] leading-tight text-right">
+          <b className="block font-semibold text-nokael-primary">Live tracking</b>
+          <span className="text-nokael-text-muted tabular-nums">{at}</span>
+        </span>
       </div>
     </div>
   );
